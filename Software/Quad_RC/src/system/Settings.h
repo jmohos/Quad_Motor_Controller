@@ -72,6 +72,10 @@ public:
 
     static uint32_t crc32(const void* data, size_t len);
 
+    // save() stalls core 1 for the flash write; the control loop consumes
+    // this flag to skip its overrun fault for that deliberate stall.
+    static bool consumeFlashStall();
+
     static constexpr uint32_t kMagic   = 0x514D4332u;  // "QMC2"
     static constexpr uint16_t kVersion = 2;
 };

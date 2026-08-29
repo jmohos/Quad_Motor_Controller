@@ -23,6 +23,7 @@ struct Snapshot {
 
     bool     endstopTripped[Board::NUM_MOTORS];   // debounce comes in Phase 3
     bool     estopHalted;          // true = E-stop line at halt level
+    bool     linkOnline;           // AnimCom master present (simulated until Phase 6)
 
     // Motion fields (positions, velocities, targets) join in Phase 3.
 };
