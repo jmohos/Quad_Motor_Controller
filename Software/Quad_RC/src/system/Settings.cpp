@@ -5,6 +5,13 @@
 SettingsData Settings::d;
 
 static constexpr int kEepromSize = 1024;   // > sizeof(SettingsData), room to grow
+static volatile bool s_flashStalled = false;
+
+bool Settings::consumeFlashStall() {
+    bool was = s_flashStalled;
+    s_flashStalled = false;
+    return was;
+}
 
 void Settings::begin() {
     EEPROM.begin(kEepromSize);
@@ -32,6 +39,7 @@ void Settings::save() {
     // EEPROM.commit() itself disables interrupts and parks core 1 for the
     // flash erase/program (framework EEPROM.cpp). Do NOT wrap it in another
     // idleOtherCore() - nesting the lockout deadlocks core 0.
+    s_flashStalled = true;
     EEPROM.commit();
 }
 

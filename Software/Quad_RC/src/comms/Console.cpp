@@ -6,6 +6,7 @@
 #include "../system/Faults.h"
 #include "../system/Settings.h"
 #include "../system/SharedState.h"
+#include "../system/StateMachine.h"
 
 // ---------------------------------------------------------------------------
 // Settings field table - every NVM value editable as "cfg set <key> <value>".
@@ -193,6 +194,16 @@ void Console::handleLine(char* line) {
     else if (strcasecmp(argv[0], "fault")  == 0) cmdFault(argc, argv);
     else if (strcasecmp(argv[0], "cfg")    == 0) cmdCfg(argc, argv);
     else if (strcasecmp(argv[0], "estop")  == 0) cmdEstop(argc, argv);
+    else if (strcasecmp(argv[0], "manual") == 0) {
+        if      (argc >= 2 && strcasecmp(argv[1], "on")  == 0) { StateMachine::requestManual(true);  Serial.println("manual mode requested"); }
+        else if (argc >= 2 && strcasecmp(argv[1], "off") == 0) { StateMachine::requestManual(false); Serial.println("manual mode released"); }
+        else Serial.println("usage: manual on|off");
+    }
+    else if (strcasecmp(argv[0], "sim")    == 0) {
+        if      (argc >= 3 && strcasecmp(argv[1], "link") == 0 && strcasecmp(argv[2], "on")  == 0) { StateMachine::simLink(true);  Serial.println("sim: AnimCom master online"); }
+        else if (argc >= 3 && strcasecmp(argv[1], "link") == 0 && strcasecmp(argv[2], "off") == 0) { StateMachine::simLink(false); Serial.println("sim: AnimCom master offline"); }
+        else Serial.println("usage: sim link on|off   (stands in for AnimCom until Phase 6)");
+    }
     else if (strcasecmp(argv[0], "reboot") == 0) { Serial.println("rebooting..."); Serial.flush(); rp2040.reboot(); }
     else Serial.printf("unknown command '%s' - type 'help'\r\n", argv[0]);
 }
@@ -207,7 +218,9 @@ void Console::cmdHelp() {
     Serial.println("cfg save                  persist settings to flash");
     Serial.println("cfg load                  reload last saved settings");
     Serial.println("cfg defaults              factory defaults (RAM only)");
-    Serial.println("estop halt|permit         bench-test the Roboclaw E-stop line");
+    Serial.println("manual on|off             enter/exit MANUAL_LOCAL_OP");
+    Serial.println("sim link on|off           simulate AnimCom master (until Phase 6)");
+    Serial.println("estop                     show E-stop line (state machine owns it)");
     Serial.println("ver | reboot");
 }
 
@@ -218,6 +231,8 @@ void Console::cmdStatus() {
                   (unsigned long)(up / 60), (unsigned long)(up % 60));
     Serial.printf("state     : %s\r\n", sysStateName(s.state));
     Serial.printf("station   : %u\r\n", Settings::d.stationId);
+    Serial.printf("animcom   : %s (simulated until Phase 6)\r\n",
+                  s.linkOnline ? "online" : "offline");
     Serial.printf("faults    : active 0x%04lx latched 0x%04lx (see 'faults')\r\n",
                   (unsigned long)s.faultsActive, (unsigned long)s.faultsLatched);
     Serial.printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
@@ -244,7 +259,9 @@ void Console::cmdFaults() {
 
 void Console::cmdFault(int argc, char** argv) {
     if (argc >= 2 && strcasecmp(argv[1], "ack") == 0) {
-        Serial.println(Faults::acknowledge() ? "acknowledged" : "refused - critical fault still active");
+        Serial.println(StateMachine::requestFaultAck()
+                       ? "acknowledged - re-running BOOT"
+                       : "refused - critical fault still active");
         return;
     }
     if (argc < 3) { Serial.println("usage: fault raise|clear <bit>  |  fault ack"); return; }
@@ -304,14 +321,10 @@ void Console::cmdCfg(int argc, char** argv) {
 }
 
 void Console::cmdEstop(int argc, char** argv) {
-    if (argc >= 2 && strcasecmp(argv[1], "halt") == 0) {
-        EstopOutput::haltMotion();
-        Serial.println("E-stop line: HALT (GPIO28 low)");
-    } else if (argc >= 2 && strcasecmp(argv[1], "permit") == 0) {
-        EstopOutput::permitMotion();
-        Serial.println("E-stop line: PERMIT (GPIO28 high) - bench test only");
-    } else {
-        Serial.printf("E-stop line is %s | usage: estop halt|permit\r\n",
-                      EstopOutput::halted() ? "HALT" : "PERMIT");
-    }
+    (void)argc; (void)argv;
+    // Read-only since Phase 2: the state machine drives this line every tick.
+    // To see it change, walk the states (fault raise/ack, manual, sim link).
+    Serial.printf("E-stop line: %s (owned by state machine, state %s)\r\n",
+                  EstopOutput::halted() ? "HALT" : "PERMIT",
+                  sysStateName(StateMachine::state()));
 }

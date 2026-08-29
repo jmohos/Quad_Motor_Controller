@@ -15,10 +15,11 @@
 #include "system/Faults.h"
 #include "system/Settings.h"
 #include "system/SharedState.h"
+#include "system/StateMachine.h"
 #include "system/States.h"
 
 static constexpr const char* kFirmwareName    = "Quad Motor Controller";
-static constexpr const char* kFirmwareVersion = "2.0.0-phase1";
+static constexpr const char* kFirmwareVersion = "2.0.0-phase2";
 
 // =============================================================================
 //  Core 0 — console / UI / comms
@@ -49,7 +50,8 @@ void loop() {
 //  Core 1 — control loop, fixed rate
 // =============================================================================
 void setup1() {
-    // Nothing yet — hardware channels are constructed here from Phase 3 on.
+    // Hardware channels are constructed here from Phase 3 on.
+    StateMachine::begin();
 }
 
 void loop1() {
@@ -63,19 +65,25 @@ void loop1() {
     if ((int32_t)(nowUs - nextTickUs) < 0) return;
     nextTickUs += Board::CONTROL_PERIOD_MS * 1000;
     if ((int32_t)(nowUs - nextTickUs) > 0) {
-        // Fell more than a whole period behind (flash write, debugger, ...).
+        // Fell more than a whole period behind. A deliberate flash write
+        // (cfg save) is expected to stall us - resync without complaint.
         nextTickUs = nowUs + Board::CONTROL_PERIOD_MS * 1000;
-        if (tick > 0) Faults::raise(FAULT_LOOP_OVERRUN);
+        if (!Settings::consumeFlashStall() && tick > 0) {
+            Faults::raise(FAULT_LOOP_OVERRUN);
+        }
     }
     tick++;
 
     // --- tick body ----------------------------------------------------------
+    StateMachine::update(millis());
+
     Snapshot s = {};
     s.tick          = tick;
-    s.state         = SysState::BOOT;    // StateMachine takes over in Phase 2
+    s.state         = StateMachine::state();
     s.faultsActive  = Faults::active();
     s.faultsLatched = Faults::latched();
     s.estopHalted   = EstopOutput::halted();
+    s.linkOnline    = StateMachine::linkOnline();
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         s.endstopTripped[m] = (digitalRead(Board::ENDSTOP[m]) == LOW);
     }
