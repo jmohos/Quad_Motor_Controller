@@ -29,11 +29,10 @@ void Settings::save() {
     d.version = kVersion;
     d.crc     = crc32(&d, sizeof(SettingsData) - sizeof(uint32_t));
     EEPROM.put(0, d);
-    // Flash writes stall the whole chip; park core 1 so the control loop
-    // isn't executing from flash mid-erase.
-    rp2040.idleOtherCore();
+    // EEPROM.commit() itself disables interrupts and parks core 1 for the
+    // flash erase/program (framework EEPROM.cpp). Do NOT wrap it in another
+    // idleOtherCore() - nesting the lockout deadlocks core 0.
     EEPROM.commit();
-    rp2040.resumeOtherCore();
 }
 
 void Settings::defaults() {
