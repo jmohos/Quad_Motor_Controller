@@ -1,0 +1,88 @@
+Quad motor controller software design notes.
+Aug 2026
+
+Background:
+The quad RC motor controller board is designed to support a variety of animated show features used in applications like parade floats.
+The floats contain figures and features that need specific repeating patterns of motion like:
+Figures rotating left to right and back at controlled velocities to specific angular points.
+Figures elevating up and down with controlled speeds to specific points.
+Figures with continuously rotating wheels at controlled speeds.
+The schematics for the quad RC motor controller board is included in the docs folder.
+The user manual and datasheets for the Roboclaw controller is in the docs folder.
+
+Goals:
+Each of these animated features is intended to be managed with one of these quad RC motor controller boards.
+Each quad motor control can animate up to 4 motors, two RC style servos (motors 3 and 4) along with two high powered motor outputs (motors 1 and 2) using either a Roboclaw motor controller or a BTS7960 motor driver.
+The specific configuration (Roboclaw vs BTS7960) is a matter of wiring and software configuration.  The quad RC motor controller boards are the same between the two configurations.
+
+Configurations:
+Lets define the configuration specifics for the quad RC board and its software.
+
+Configuration 1 - Roboclaw config:
+Primary control is via a serial connection between the Quad RC microcontroller and the Roboclaw to manage the two motors (motor 1 and 2) wired to the Roboclaw (2x45amp module)  the Roboclaw is tuned to the specific motor attached and can perform velocity and position control via the serial interface.
+Uses a GPIO output of the microcontroller to send an E-Stop signal to the roboclaw.
+Used buffered quadrature encoders for each motor for velocity and position control.  The Quad RC board performs the powering and pullup of the quadrature encoder signals which it then feeds to the Roboclaw.
+
+
+Configuration 2 - BTS7960 config:
+Primary control is via a set of PWM values to a pair of BTS7960 modules, one each for motors 1 and 2.  The two PWMs per module command the drive intensity and direction per motor.
+The motors are each equipped with AS5600 magnetic encoders for velocity and position control.  The encoders are connected to the microcontroller via two independent I2C bus connections.
+
+Common Configuration Items:
+Both configurations share a set of endstop GPIO inputs, one per high powered motor.  An endstop switch is used for motors 1 and 2 to provide a home point for each motor.  The endstops are electrical switches that are normally open pulled high and short to ground when are activated.
+If motor 1 or 2 need to operate in position control mode then they will need to be homed on startup so a reference position is known.  If they only operate in velocity mode (constant rotation, then the endstop inputs are not needed and are expected to be left pulled high.
+The intent is to home each of motor 1 and 2
+The boards have support for two RC style servo motors (motors #3 and #4) using PWM signaling.  These motors are generally designed for smaller effects on the features.  They use the standard RC hobby PWM signaling method.
+All configurations share a common user interface.  A SPI based LCD display is connected to the Pico microcontroller for local status and manual control. Next to the display is a rotary encoder with pushbutton to allow the local operator to cycle through screens and modes.
+All quad RC boards utilize an RS485 link to a common animation controller.  Other quad RC boards can be on the same RS485 bus. A custom protocol is used to address each animated figure station by station ID.  The animation controller can send out RUN/STOP commands along with animation speed adjustments to the network to provide synchronized functionality.  The protocol currently is only one-way (controller to animated figures) but in the future the figure stations could report back their status as well.
+Each quad RC board stores a set of animation sequences per station id.  When they boot they restore their station ID from the configuration and perform the station ID specific animation when commanded.
+
+
+Software Design Requirements:
+The software for this project needs to be revamped for clarity and reusability.
+An existing set of software exists for this project in the software folders, but it is a long history of evolving requirements and compromises.
+I want to re-architecture the software with a cleaner, focused design and an cleaner user interface.
+I want to clean up the user interface as it is a mess of lots of small data fields and colors that do not follow a consistent pattern and thus is difficult for human operators to follow.
+
+Quad RC board specific non-volatile parameters:
+Each board will have a non-volatile memory storage capability with parameters including:
+- Station ID
+- Motors 1/2 Type (Roboclaw or BTS)
+- Motors 1/2 Encoder Config (Quadrature, AS5600 I2C, none)
+- Motors 3/4 Configuration (min/max command position, etc.)
+- Motors 1/2 Endstop Config (None, LimitSwitch)
+- Motors 1/2 Home On Start (True, False)
+- Motors 1/2 Home Dir (Clockwise, Counter-Clockwise)
+- Motors 1/2 Home Speed (x Deg/sec or RPM)
+- Motors 1/2 Home Timeout Limit (x seconds)
+- Motors 1/2 Home Distance Limit (x degs or revs)
+
+Fault Monitoring:
+All critical drivers and interfaces should register any fault into a common fault flag using enumerated bits.
+In the event of a failure, like loss of communications with a Roboclaw controller, a specific fault bit needs to be set in the fault status.
+If a critical fault is detected, then all motion will be stopped and the user interface will reflect the fault condition information.
+
+The top level control should be managed via a state machine to coordinate the various operating stages, including:
+BOOT_STATE:
+- Restore non-volatile settings, restore defaults if there are none.
+- Startup all critical hardware drivers.
+- Capture faults throughout the startup process.  If there are none then proceed to the homing state if there is any configured motor needing homing.
+
+HOME_STATE:
+- Begin any homing function configured.
+
+ONLINE_REMOTE_OP_STATE:
+- If the remote animation station is online and we have no active faults, allow for remote stop/stop/speed commands.
+
+OFFLINE_LOCAL_OP_STATE:
+- If the remote animation station is offline and we have no active fault, run the animation at its default speed.  This is the fallback case in case of a failure of the communications cable or the animation controller. We will revert to local animation until it comes back online.
+
+MANUAL_LOCAL_OP_STATE:
+- The operator has selected a local operation mode via the user interface and can manually adjust the motor stop/stop/speed and/or position.
+
+FAULT_STATE:
+- Stop any motor activity and report the fault status to the operator on the UI.
+
+
+
+
