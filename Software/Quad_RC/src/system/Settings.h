@@ -1,0 +1,77 @@
+#pragma once
+// =============================================================================
+//  Settings.h - non-volatile board personality (schema v2)
+//
+//  One firmware binary; these values decide whether M1/M2 speak Roboclaw or
+//  BTS7960, how homing behaves, servo limits, and the AnimCom station ID.
+//  See docs/software_architecture_plan.md section 5.
+//
+//  Stored in flash-emulated EEPROM: magic + version + CRC32. Invalid content
+//  loads factory defaults and raises FAULT_NVM_INVALID (a warning, not fatal).
+// =============================================================================
+#include <Arduino.h>
+#include "../board/Board.h"
+
+// Enum values are stored in NVM as uint8_t - append only, never renumber.
+enum class MotorType   : uint8_t { ROBOCLAW = 0, BTS7960 = 1 };
+enum class EncoderType : uint8_t { NONE = 0, QUADRATURE = 1, AS5600 = 2 };
+enum class EndstopType : uint8_t { NONE = 0, LIMIT_SWITCH = 1 };
+enum class HomeDir     : uint8_t { CW = 0, CCW = 1 };
+enum class JogMode     : uint8_t { DUTY = 0, VELOCITY = 1, POSITION = 2 };
+
+struct MotorSettings {
+    uint8_t  motorType;            // MotorType
+    uint8_t  encoderType;          // EncoderType
+    uint8_t  endstopType;          // EndstopType
+    uint8_t  homeOnStart;          // 0/1
+    uint8_t  homeDir;              // HomeDir
+    uint8_t  invert;               // 0/1 - flip drive + feedback sign
+    uint8_t  jogMode;              // JogMode - manual-screen knob behavior
+    uint8_t  _pad;
+
+    float    homeSpeedDps;         // creep speed toward endstop
+    float    homeTimeoutS;         // abort homing after this long
+    float    homeDistanceLimitDeg; // abort homing after this much travel
+
+    int32_t  countsPerRev;         // encoder counts per MOTOR shaft rev (x4 edges)
+    float    gearRatio;            // motor-to-output reduction (20.0 = 20:1)
+
+    float    velKp, velKi, velKd;  // Roboclaw: pushed to its EEPROM; BTS: on-Pico
+    uint32_t velMaxQpps;           // free-run speed, scales Roboclaw PID output
+
+    float    posKp, posKi, posKd;  // position outer loop (always on-Pico)
+
+    float    travelMinDeg, travelMaxDeg;  // constrained travel on output shaft
+    float    traverseVelDps;       // default speed for position moves
+};
+
+struct ServoSettings {
+    float minDeg, maxDeg;          // command clamp
+    float startupDeg;              // position taken during HOME state
+    float slewDpsMax;              // max output slew rate
+};
+
+struct SettingsData {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t  stationId;            // AnimCom RS485 station ID (0x01-0xFE)
+    uint8_t  rcAddr;               // Roboclaw packet serial address
+    MotorSettings motor[Board::NUM_MOTORS];
+    ServoSettings servo[Board::NUM_SERVOS];
+    uint32_t crc;                  // CRC32 of everything above, keep last
+};
+
+class Settings {
+public:
+    static SettingsData d;         // live working copy; persist with save()
+
+    static void begin();           // load; on failure apply defaults + raise fault
+    static bool load();            // true if flash content was valid
+    static void save();            // write d to flash (multicore-safe)
+    static void defaults();        // factory values into d (RAM only)
+
+    static uint32_t crc32(const void* data, size_t len);
+
+    static constexpr uint32_t kMagic   = 0x514D4332u;  // "QMC2"
+    static constexpr uint16_t kVersion = 2;
+};

@@ -1,0 +1,317 @@
+#include "Console.h"
+#include <string.h>
+#include <stdlib.h>
+#include "../board/Board.h"
+#include "../drivers/EstopOutput.h"
+#include "../system/Faults.h"
+#include "../system/Settings.h"
+#include "../system/SharedState.h"
+
+// ---------------------------------------------------------------------------
+// Settings field table - every NVM value editable as "cfg set <key> <value>".
+// Built once at begin(); the future UI config screen reuses this table.
+// ---------------------------------------------------------------------------
+namespace {
+
+const char* kMotorTypeNames[]   = {"roboclaw", "bts7960"};
+const char* kEncoderTypeNames[] = {"none", "quad", "as5600"};
+const char* kEndstopTypeNames[] = {"none", "switch"};
+const char* kHomeDirNames[]     = {"cw", "ccw"};
+const char* kJogModeNames[]     = {"duty", "vel", "pos"};
+const char* kBoolNames[]        = {"off", "on"};
+
+struct Field {
+    char  key[24];
+    enum Kind : uint8_t { U8, I32, U32, F32, EN } kind;
+    void* p;
+    const char* const* names;   // EN (and bool-as-EN) only
+    uint8_t nNames;
+};
+
+Field   g_fields[64];
+uint8_t g_nFields = 0;
+
+void addField(const char* prefix, const char* name, Field::Kind kind, void* p,
+              const char* const* names = nullptr, uint8_t nNames = 0) {
+    if (g_nFields >= sizeof(g_fields) / sizeof(g_fields[0])) return;
+    Field& f = g_fields[g_nFields++];
+    snprintf(f.key, sizeof(f.key), "%s%s", prefix, name);
+    f.kind = kind; f.p = p; f.names = names; f.nNames = nNames;
+}
+
+void printFieldValue(const Field& f) {
+    switch (f.kind) {
+        case Field::U8:  Serial.printf("%u",  *(uint8_t*)f.p); break;
+        case Field::I32: Serial.printf("%ld", (long)*(int32_t*)f.p); break;
+        case Field::U32: Serial.printf("%lu", (unsigned long)*(uint32_t*)f.p); break;
+        case Field::F32: Serial.printf("%.3f", *(float*)f.p); break;
+        case Field::EN: {
+            uint8_t v = *(uint8_t*)f.p;
+            if (v < f.nNames) Serial.print(f.names[v]);
+            else              Serial.printf("?%u", v);
+            break;
+        }
+    }
+}
+
+bool setFieldValue(Field& f, const char* val) {
+    switch (f.kind) {
+        case Field::U8:  *(uint8_t*)f.p  = (uint8_t)strtoul(val, nullptr, 0); return true;
+        case Field::I32: *(int32_t*)f.p  = (int32_t)strtol(val, nullptr, 0);  return true;
+        case Field::U32: *(uint32_t*)f.p = (uint32_t)strtoul(val, nullptr, 0); return true;
+        case Field::F32: *(float*)f.p    = strtof(val, nullptr);              return true;
+        case Field::EN:
+            for (uint8_t i = 0; i < f.nNames; i++) {
+                if (strcasecmp(val, f.names[i]) == 0) { *(uint8_t*)f.p = i; return true; }
+            }
+            if (isdigit((unsigned char)val[0])) {
+                uint8_t v = (uint8_t)strtoul(val, nullptr, 0);
+                if (v < f.nNames) { *(uint8_t*)f.p = v; return true; }
+            }
+            return false;
+    }
+    return false;
+}
+
+// --- line buffer -----------------------------------------------------------
+char    g_line[96];
+uint8_t g_len = 0;
+bool    g_wasConnected = false;
+const char* g_fwName = "";
+const char* g_fwVer  = "";
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+
+void Console::buildFieldTable() {
+    g_nFields = 0;
+    addField("", "station", Field::U8, &Settings::d.stationId);
+    addField("", "rcaddr",  Field::U8, &Settings::d.rcAddr);
+
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        char pre[4];
+        snprintf(pre, sizeof(pre), "m%u.", m + 1);
+        MotorSettings& ms = Settings::d.motor[m];
+        addField(pre, "type",        Field::EN,  &ms.motorType,   kMotorTypeNames,   2);
+        addField(pre, "encoder",     Field::EN,  &ms.encoderType, kEncoderTypeNames, 3);
+        addField(pre, "endstop",     Field::EN,  &ms.endstopType, kEndstopTypeNames, 2);
+        addField(pre, "homeonstart", Field::EN,  &ms.homeOnStart, kBoolNames, 2);
+        addField(pre, "homedir",     Field::EN,  &ms.homeDir,     kHomeDirNames, 2);
+        addField(pre, "invert",      Field::EN,  &ms.invert,      kBoolNames, 2);
+        addField(pre, "jog",         Field::EN,  &ms.jogMode,     kJogModeNames, 3);
+        addField(pre, "homespeed",   Field::F32, &ms.homeSpeedDps);
+        addField(pre, "hometimeout", Field::F32, &ms.homeTimeoutS);
+        addField(pre, "homedist",    Field::F32, &ms.homeDistanceLimitDeg);
+        addField(pre, "cpr",         Field::I32, &ms.countsPerRev);
+        addField(pre, "gearratio",   Field::F32, &ms.gearRatio);
+        addField(pre, "velkp",       Field::F32, &ms.velKp);
+        addField(pre, "velki",       Field::F32, &ms.velKi);
+        addField(pre, "velkd",       Field::F32, &ms.velKd);
+        addField(pre, "velmaxqpps",  Field::U32, &ms.velMaxQpps);
+        addField(pre, "poskp",       Field::F32, &ms.posKp);
+        addField(pre, "poski",       Field::F32, &ms.posKi);
+        addField(pre, "poskd",       Field::F32, &ms.posKd);
+        addField(pre, "travelmin",   Field::F32, &ms.travelMinDeg);
+        addField(pre, "travelmax",   Field::F32, &ms.travelMaxDeg);
+        addField(pre, "traversevel", Field::F32, &ms.traverseVelDps);
+    }
+
+    for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) {
+        char pre[4];
+        snprintf(pre, sizeof(pre), "s%u.", s + 3);   // servos are motors 3/4
+        ServoSettings& sv = Settings::d.servo[s];
+        addField(pre, "min",     Field::F32, &sv.minDeg);
+        addField(pre, "max",     Field::F32, &sv.maxDeg);
+        addField(pre, "startup", Field::F32, &sv.startupDeg);
+        addField(pre, "slew",    Field::F32, &sv.slewDpsMax);
+    }
+}
+
+void Console::begin(const char* fwName, const char* fwVersion) {
+    g_fwName = fwName;
+    g_fwVer  = fwVersion;
+    buildFieldTable();
+}
+
+void Console::poll() {
+    // Banner on every terminal attach - solves the "missed the boot print"
+    // problem of a shared programming/console USB port.
+    bool connected = (bool)Serial;
+    if (connected && !g_wasConnected) {
+        delay(50);                 // let the host finish opening the port
+        printBanner();
+        printPrompt();
+        g_len = 0;
+    }
+    g_wasConnected = connected;
+    if (!connected) return;
+
+    while (Serial.available()) {
+        char c = (char)Serial.read();
+        if (c == '\r' || c == '\n') {
+            Serial.println();
+            g_line[g_len] = '\0';
+            if (g_len > 0) handleLine(g_line);
+            g_len = 0;
+            printPrompt();
+        } else if (c == 0x08 || c == 0x7F) {          // backspace / delete
+            if (g_len > 0) { g_len--; Serial.print("\b \b"); }
+        } else if (c >= 0x20 && g_len < sizeof(g_line) - 1) {
+            g_line[g_len++] = c;
+            Serial.print(c);                          // echo
+        }
+    }
+}
+
+void Console::printBanner() {
+    Snapshot s = SharedState::read();
+    Serial.println();
+    Serial.printf("%s v%s\r\n", g_fwName, g_fwVer);
+    Serial.printf("station %u | state %s | faults 0x%04lx | type 'help'\r\n",
+                  Settings::d.stationId, sysStateName(s.state),
+                  (unsigned long)s.faultsActive);
+}
+
+void Console::printPrompt() {
+    Serial.print("> ");
+}
+
+void Console::handleLine(char* line) {
+    // Tokenize in place.
+    char* argv[8];
+    int argc = 0;
+    for (char* tok = strtok(line, " \t"); tok && argc < 8; tok = strtok(nullptr, " \t")) {
+        argv[argc++] = tok;
+    }
+    if (argc == 0) return;
+
+    if      (strcasecmp(argv[0], "help")   == 0) cmdHelp();
+    else if (strcasecmp(argv[0], "ver")    == 0) Serial.printf("%s v%s\r\n", g_fwName, g_fwVer);
+    else if (strcasecmp(argv[0], "status") == 0) cmdStatus();
+    else if (strcasecmp(argv[0], "faults") == 0) cmdFaults();
+    else if (strcasecmp(argv[0], "fault")  == 0) cmdFault(argc, argv);
+    else if (strcasecmp(argv[0], "cfg")    == 0) cmdCfg(argc, argv);
+    else if (strcasecmp(argv[0], "estop")  == 0) cmdEstop(argc, argv);
+    else if (strcasecmp(argv[0], "reboot") == 0) { Serial.println("rebooting..."); Serial.flush(); rp2040.reboot(); }
+    else Serial.printf("unknown command '%s' - type 'help'\r\n", argv[0]);
+}
+
+void Console::cmdHelp() {
+    Serial.println("status                    system overview");
+    Serial.println("faults                    active + latched faults by name");
+    Serial.println("fault raise|clear <n>     test-inject fault bit n");
+    Serial.println("fault ack                 operator acknowledge (as FAULT screen)");
+    Serial.println("cfg show [m1|m2|s3|s4]    list settings (optionally one group)");
+    Serial.println("cfg set <key> <value>     change a setting in RAM");
+    Serial.println("cfg save                  persist settings to flash");
+    Serial.println("cfg load                  reload last saved settings");
+    Serial.println("cfg defaults              factory defaults (RAM only)");
+    Serial.println("estop halt|permit         bench-test the Roboclaw E-stop line");
+    Serial.println("ver | reboot");
+}
+
+void Console::cmdStatus() {
+    Snapshot s = SharedState::read();
+    uint32_t up = millis() / 1000;
+    Serial.printf("%s v%s | up %lum%02lus\r\n", g_fwName, g_fwVer,
+                  (unsigned long)(up / 60), (unsigned long)(up % 60));
+    Serial.printf("state     : %s\r\n", sysStateName(s.state));
+    Serial.printf("station   : %u\r\n", Settings::d.stationId);
+    Serial.printf("faults    : active 0x%04lx latched 0x%04lx (see 'faults')\r\n",
+                  (unsigned long)s.faultsActive, (unsigned long)s.faultsLatched);
+    Serial.printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        Serial.printf("endstop m%u: %s\r\n", m + 1, s.endstopTripped[m] ? "TRIPPED" : "open");
+    }
+    Serial.printf("ctrl loop : tick %lu, worst %luus of %lums budget\r\n",
+                  (unsigned long)s.tick, (unsigned long)s.loopMaxUs,
+                  (unsigned long)Board::CONTROL_PERIOD_MS);
+}
+
+void Console::cmdFaults() {
+    uint32_t active = Faults::active(), latched = Faults::latched();
+    if (!active && !latched) { Serial.println("no faults"); return; }
+    for (uint8_t b = 0; b < FAULT_COUNT; b++) {
+        uint32_t m = 1u << b;
+        if (!(active & m) && !(latched & m)) continue;
+        Serial.printf("[%2u] %-14s %s%s%s\r\n", b, Faults::name((FaultBit)b),
+                      (active & m) ? "ACTIVE" : "",
+                      ((active & m) && (latched & m)) ? "+" : "",
+                      (latched & m) ? "latched" : "");
+    }
+}
+
+void Console::cmdFault(int argc, char** argv) {
+    if (argc >= 2 && strcasecmp(argv[1], "ack") == 0) {
+        Serial.println(Faults::acknowledge() ? "acknowledged" : "refused - critical fault still active");
+        return;
+    }
+    if (argc < 3) { Serial.println("usage: fault raise|clear <bit>  |  fault ack"); return; }
+    int b = atoi(argv[2]);
+    if (b < 0 || b >= FAULT_COUNT) { Serial.printf("bit must be 0-%d\r\n", FAULT_COUNT - 1); return; }
+    if      (strcasecmp(argv[1], "raise") == 0) { Faults::raise((FaultBit)b); Serial.printf("raised [%d] %s\r\n", b, Faults::name((FaultBit)b)); }
+    else if (strcasecmp(argv[1], "clear") == 0) { Faults::clear((FaultBit)b); Serial.printf("cleared [%d] %s\r\n", b, Faults::name((FaultBit)b)); }
+    else Serial.println("usage: fault raise|clear <bit>  |  fault ack");
+}
+
+void Console::cmdCfg(int argc, char** argv) {
+    if (argc < 2) { Serial.println("usage: cfg show|set|save|load|defaults"); return; }
+
+    if (strcasecmp(argv[1], "show") == 0) {
+        const char* filter = (argc >= 3) ? argv[2] : nullptr;
+        for (uint8_t i = 0; i < g_nFields; i++) {
+            if (filter && strncasecmp(g_fields[i].key, filter, strlen(filter)) != 0) continue;
+            Serial.printf("%-16s= ", g_fields[i].key);
+            printFieldValue(g_fields[i]);
+            Serial.println();
+        }
+        return;
+    }
+    if (strcasecmp(argv[1], "set") == 0) {
+        if (argc < 4) { Serial.println("usage: cfg set <key> <value>"); return; }
+        for (uint8_t i = 0; i < g_nFields; i++) {
+            if (strcasecmp(g_fields[i].key, argv[2]) != 0) continue;
+            if (!setFieldValue(g_fields[i], argv[3])) {
+                Serial.print("bad value; expected one of:");
+                for (uint8_t n = 0; n < g_fields[i].nNames; n++) Serial.printf(" %s", g_fields[i].names[n]);
+                Serial.println();
+                return;
+            }
+            Serial.printf("%s = ", g_fields[i].key);
+            printFieldValue(g_fields[i]);
+            Serial.println("  (RAM only - 'cfg save' to persist)");
+            return;
+        }
+        Serial.printf("unknown key '%s' - 'cfg show' lists keys\r\n", argv[2]);
+        return;
+    }
+    if (strcasecmp(argv[1], "save") == 0) {
+        Settings::save();
+        Serial.println("saved to flash");
+        return;
+    }
+    if (strcasecmp(argv[1], "load") == 0) {
+        Serial.println(Settings::load() ? "reloaded from flash" : "flash invalid - RAM unchanged");
+        return;
+    }
+    if (strcasecmp(argv[1], "defaults") == 0) {
+        Settings::defaults();
+        Serial.println("factory defaults in RAM - 'cfg save' to persist");
+        return;
+    }
+    Serial.println("usage: cfg show|set|save|load|defaults");
+}
+
+void Console::cmdEstop(int argc, char** argv) {
+    if (argc >= 2 && strcasecmp(argv[1], "halt") == 0) {
+        EstopOutput::haltMotion();
+        Serial.println("E-stop line: HALT (GPIO28 low)");
+    } else if (argc >= 2 && strcasecmp(argv[1], "permit") == 0) {
+        EstopOutput::permitMotion();
+        Serial.println("E-stop line: PERMIT (GPIO28 high) - bench test only");
+    } else {
+        Serial.printf("E-stop line is %s | usage: estop halt|permit\r\n",
+                      EstopOutput::halted() ? "HALT" : "PERMIT");
+    }
+}
