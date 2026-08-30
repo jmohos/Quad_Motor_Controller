@@ -49,7 +49,8 @@ constexpr bool    ESTOP_HALT_LEVEL = LOW;
 
 // --- Endstop inputs ----------------------------------------------------------
 //     Normally-open switches to GND, pulled up on the board; LOW = triggered.
-//     The same switch also feeds the Roboclaw S3/S4 hardware limit inputs.
+//     The same switch also feeds the Roboclaw hardware limit inputs
+//     (S4 = motor 1, S5 = motor 2; S3 carries the E-stop line).
 constexpr uint8_t ENDSTOP[NUM_MOTORS] = {10, 11};
 
 // --- Local UI: rotary encoder + pushbutton -----------------------------------

@@ -20,11 +20,12 @@ Do this over the Roboclaw's own USB port. These settings live in the Roboclaw
 and are deliberately *not* pushed by the firmware:
 
 - **Control mode:** Packet Serial, **115200 baud**, address **0x80** (128).
-- **S-pins** (if using the dual-wired endstops): S3 = M1 home/limit,
-  S4 = M2 home/limit, active-low.
-- **E-stop input enabled** for the line driven by the Pico (GPIO28).
-  Verify: with the firmware in FAULT (or unpowered), the Roboclaw must refuse
-  to drive.
+- **S-pins** (per the board's Roboclaw cable: S1/S2 = serial RX/TX):
+  - **S3 = E-Stop input** (RED wire, driven by Pico GPIO28) — enable the
+    E-stop function on S3. Verify: with the firmware in FAULT (or the Pico
+    unpowered), the Roboclaw must refuse to drive.
+  - **S4 = Motor 1 home/limit switch** (WHITE wire), active-low.
+  - **S5 = Motor 2 home/limit switch** (GREEN wire), active-low.
 - **Battery cutoffs:** main battery min/max for your supply.
 - **Encoder mode:** quadrature (default).
 
