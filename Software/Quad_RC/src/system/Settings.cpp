@@ -21,14 +21,73 @@ void Settings::begin() {
     }
 }
 
+// --- v2 layout (before accelDps2/maxVelDps) kept verbatim for migration ----
+namespace {
+struct MotorSettingsV2 {
+    uint8_t  motorType, encoderType, endstopType, homeOnStart;
+    uint8_t  homeDir, invert, jogMode, idleHold;
+    float    homeSpeedDps, homeTimeoutS, homeDistanceLimitDeg;
+    int32_t  countsPerRev;
+    float    gearRatio;
+    float    velKp, velKi, velKd;
+    uint32_t velMaxQpps;
+    float    posKp, posKi, posKd;
+    float    travelMinDeg, travelMaxDeg, traverseVelDps;
+};
+struct SettingsDataV2 {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t  stationId, rcAddr;
+    MotorSettingsV2 motor[Board::NUM_MOTORS];
+    ServoSettings   servo[Board::NUM_SERVOS];
+    uint32_t crc;
+};
+} // namespace
+
 bool Settings::load() {
-    SettingsData tmp;
-    EEPROM.get(0, tmp);
-    if (tmp.magic != kMagic || tmp.version != kVersion) return false;
-    uint32_t expect = crc32(&tmp, sizeof(SettingsData) - sizeof(uint32_t));
-    if (tmp.crc != expect) return false;
-    d = tmp;
-    return true;
+    struct { uint32_t magic; uint16_t version; } hdr;
+    EEPROM.get(0, hdr);
+    if (hdr.magic != kMagic) return false;
+
+    if (hdr.version == kVersion) {
+        SettingsData tmp;
+        EEPROM.get(0, tmp);
+        if (tmp.crc != crc32(&tmp, sizeof(SettingsData) - sizeof(uint32_t))) return false;
+        d = tmp;
+        return true;
+    }
+
+    if (hdr.version == 2) {
+        // Migrate: copy the common fields, default the v3 additions.
+        SettingsDataV2 old;
+        EEPROM.get(0, old);
+        if (old.crc != crc32(&old, sizeof(SettingsDataV2) - sizeof(uint32_t))) return false;
+        defaults();
+        d.stationId = old.stationId;
+        d.rcAddr    = old.rcAddr;
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+            const MotorSettingsV2& o = old.motor[m];
+            MotorSettings& n = d.motor[m];
+            n.motorType = o.motorType;   n.encoderType = o.encoderType;
+            n.endstopType = o.endstopType; n.homeOnStart = o.homeOnStart;
+            n.homeDir = o.homeDir;       n.invert = o.invert;
+            n.jogMode = o.jogMode;       n.idleHold = o.idleHold;
+            n.homeSpeedDps = o.homeSpeedDps;
+            n.homeTimeoutS = o.homeTimeoutS;
+            n.homeDistanceLimitDeg = o.homeDistanceLimitDeg;
+            n.countsPerRev = o.countsPerRev;  n.gearRatio = o.gearRatio;
+            n.velKp = o.velKp; n.velKi = o.velKi; n.velKd = o.velKd;
+            n.velMaxQpps = o.velMaxQpps;
+            n.posKp = o.posKp; n.posKi = o.posKi; n.posKd = o.posKd;
+            n.travelMinDeg = o.travelMinDeg;  n.travelMaxDeg = o.travelMaxDeg;
+            n.traverseVelDps = o.traverseVelDps;
+            // accelDps2 / maxVelDps stay at defaults() values
+        }
+        for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) d.servo[s] = old.servo[s];
+        return true;   // 'cfg save' rewrites as v3
+    }
+
+    return false;
 }
 
 void Settings::save() {
@@ -77,6 +136,9 @@ void Settings::defaults() {
         ms.travelMinDeg   = 0.0f;
         ms.travelMaxDeg   = 355.0f;
         ms.traverseVelDps = 90.0f;
+
+        ms.accelDps2      = 200.0f;   // gentle ramp; tune per mechanism
+        ms.maxVelDps      = 360.0f;   // clamp at/below the motor's free-run speed
     }
 
     for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) {

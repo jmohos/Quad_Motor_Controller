@@ -121,6 +121,8 @@ void Console::buildFieldTable() {
         addField(pre, "travelmin",   Field::F32, &ms.travelMinDeg);
         addField(pre, "travelmax",   Field::F32, &ms.travelMaxDeg);
         addField(pre, "traversevel", Field::F32, &ms.traverseVelDps);
+        addField(pre, "accel",       Field::F32, &ms.accelDps2);
+        addField(pre, "maxvel",      Field::F32, &ms.maxVelDps);
     }
 
     for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) {
@@ -201,6 +203,11 @@ void Console::handleLine(char* line) {
     else if (strcasecmp(argv[0], "estop")  == 0) cmdEstop(argc, argv);
     else if (strcasecmp(argv[0], "jog")    == 0) cmdJog(argc, argv);
     else if (strcasecmp(argv[0], "mot")    == 0) cmdMot();
+    else if (strcasecmp(argv[0], "home")   == 0) {
+        Serial.println(StateMachine::requestHome()
+                       ? "homing all motors with endstop switches"
+                       : "refused - must be in an operating state (not BOOT/FAULT)");
+    }
     else if (strcasecmp(argv[0], "manual") == 0) {
         if      (argc >= 2 && strcasecmp(argv[1], "on")  == 0) { StateMachine::requestManual(true);  Serial.println("manual mode requested"); }
         else if (argc >= 2 && strcasecmp(argv[1], "off") == 0) { StateMachine::requestManual(false); Serial.println("manual mode released"); }
@@ -229,6 +236,7 @@ void Console::cmdHelp() {
     Serial.println("jog m1|m2 vel|pos|duty <v>  jog a motor (MANUAL state only)");
     Serial.println("jog stop                  stop all jogs");
     Serial.println("mot                       motor channel + Roboclaw bus detail");
+    Serial.println("home                      re-home motors with endstop switches");
     Serial.println("sim link on|off           simulate AnimCom master (until Phase 6)");
     Serial.println("estop                     show E-stop line (state machine owns it)");
     Serial.println("ver | reboot");
@@ -246,8 +254,12 @@ void Console::cmdStatus() {
     Serial.printf("faults    : active 0x%04lx latched 0x%04lx (see 'faults')\r\n",
                   (unsigned long)s.faultsActive, (unsigned long)s.faultsLatched);
     Serial.printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
+    static const char* kHomePhases[] = {"-", "release", "seek", "settle", "backoff", "done", "FAILED"};
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-        Serial.printf("endstop m%u: %s\r\n", m + 1, s.endstopTripped[m] ? "TRIPPED" : "open");
+        Serial.printf("endstop m%u: %-7s | home: %s%s\r\n", m + 1,
+                      s.endstopTripped[m] ? "TRIPPED" : "open",
+                      kHomePhases[s.homePhase[m] < 7 ? s.homePhase[m] : 0],
+                      s.homed[m] ? " (homed)" : "");
     }
     Serial.printf("ctrl loop : tick %lu, worst %luus of %lums budget\r\n",
                   (unsigned long)s.tick, (unsigned long)s.loopMaxUs,

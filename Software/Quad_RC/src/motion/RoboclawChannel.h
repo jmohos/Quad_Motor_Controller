@@ -64,6 +64,7 @@ private:
     float       _target = 0.0f;              // dps, deg, or % per mode
     float       _posDeg = 0.0f;
     float       _velDps = 0.0f;
+    float       _rampVel = 0.0f;             // accel-limited command, dps
     int32_t     _counts = 0;
     int32_t     _outQpps = 0;                // last computed drive value
     int16_t     _outDuty = 0;

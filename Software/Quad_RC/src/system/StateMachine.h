@@ -29,6 +29,7 @@ public:
     // --- core 0 requests (console now, UI screens later) ---
     static void requestManual(bool enter) { _manualReq = enter; }
     static bool requestFaultAck();          // false if a critical cause is still active
+    static bool requestHome();              // re-home from an operating state
     static void simLink(bool online)      { _linkOnline = online; }  // Phase 6 removes
 
 private:
@@ -39,6 +40,7 @@ private:
     static uint32_t          _stateEnteredMs;
     static volatile bool     _manualReq;
     static volatile bool     _ackReq;
+    static volatile bool     _homeReq;      // operator asked to re-home
     static volatile bool     _linkOnline;
-    static uint8_t           _homePending;  // bitmask of motors awaiting homing
+    static bool              _homeAll;      // next HOME entry homes all switch motors
 };

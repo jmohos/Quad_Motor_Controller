@@ -48,6 +48,10 @@ struct MotorSettings {
 
     float    travelMinDeg, travelMaxDeg;  // constrained travel on output shaft
     float    traverseVelDps;       // default speed for position moves
+
+    // v3 additions - keep at end (v2 blobs migrate on load)
+    float    accelDps2;            // accel/decel ramp for velocity commands
+    float    maxVelDps;            // absolute speed clamp, output deg/s
 };
 
 struct ServoSettings {
@@ -82,5 +86,5 @@ public:
     static bool consumeFlashStall();
 
     static constexpr uint32_t kMagic   = 0x514D4332u;  // "QMC2"
-    static constexpr uint16_t kVersion = 2;
+    static constexpr uint16_t kVersion = 3;   // v2 blobs migrate in load()
 };

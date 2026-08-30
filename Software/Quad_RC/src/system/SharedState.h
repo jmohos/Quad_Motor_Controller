@@ -32,6 +32,8 @@ struct Snapshot {
     uint32_t faultsLatched;
 
     bool     endstopTripped[Board::NUM_MOTORS];   // debounced
+    uint8_t  homePhase[Board::NUM_MOTORS];        // HomePhase
+    bool     homed[Board::NUM_MOTORS];            // reference established
     bool     estopHalted;          // true = E-stop line at halt level
     bool     linkOnline;           // AnimCom master present (simulated until Phase 6)
 

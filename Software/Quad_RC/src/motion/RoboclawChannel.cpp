@@ -111,15 +111,30 @@ void RoboclawChannel::update(float dt) {
         case ChannelMode::DUTY:
             _outDuty = (int16_t)(_target * 327.67f * signf());
             _outQpps = 0;
+            _rampVel = _velDps;   // rejoin ramp from actual speed later
+            return;
+        case ChannelMode::COAST:
+            _outQpps = 0;
+            _outDuty = 0;
+            _rampVel = _velDps;
             return;
         case ChannelMode::STOP:
-        case ChannelMode::COAST:
         default:
-            cmdDps = 0.0f;
+            cmdDps = 0.0f;        // ramp decelerates to zero below
             break;
     }
 
-    float qpps = cmdDps * countsPerDeg() * signf();
+    // Speed clamp + accel/decel ramp (output-shaft units, both backends).
+    if (ms.maxVelDps > 0.0f) cmdDps = constrain(cmdDps, -ms.maxVelDps, ms.maxVelDps);
+    if (ms.accelDps2 > 0.0f) {
+        float dv = ms.accelDps2 * dt;
+        if      (_rampVel < cmdDps) _rampVel = min(_rampVel + dv, cmdDps);
+        else                        _rampVel = max(_rampVel - dv, cmdDps);
+    } else {
+        _rampVel = cmdDps;
+    }
+
+    float qpps = _rampVel * countsPerDeg() * signf();
     float lim  = (float)ms.velMaxQpps;
     _outQpps = (int32_t)constrain(qpps, -lim, lim);
     _outDuty = 0;
