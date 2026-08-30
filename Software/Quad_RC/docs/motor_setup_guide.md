@@ -20,12 +20,22 @@ Do this over the Roboclaw's own USB port. These settings live in the Roboclaw
 and are deliberately *not* pushed by the firmware:
 
 - **Control mode:** Packet Serial, **115200 baud**, address **0x80** (128).
-- **S-pins** (per the board's Roboclaw cable: S1/S2 = serial RX/TX):
-  - **S3 = E-Stop input** (RED wire, driven by Pico GPIO28) — enable the
-    E-stop function on S3. Verify: with the firmware in FAULT (or the Pico
-    unpowered), the Roboclaw must refuse to drive.
-  - **S4 = Motor 1 home/limit switch** (WHITE wire), active-low.
-  - **S5 = Motor 2 home/limit switch** (GREEN wire), active-low.
+- **S-pins** (per the board's Roboclaw cable: S1/S2 = serial RX/TX). The
+  home switches sit at the most-CCW (reverse, encoder-decreasing) end of
+  travel, so the limit modes are the *reverse* variants:
+  - **S3 Mode = `E-Stop`** (RED wire, driven by Pico GPIO28). Use the
+    non-latching variant - the firmware latches faults itself and releases
+    the line only after `fault ack`. Verify: with the firmware in FAULT (or
+    the Pico unpowered), the Roboclaw must refuse to drive.
+  - **S4 Mode = `Motor 1 Limit(Rev)`** (WHITE wire) - hardware-stops reverse
+    motion into the switch, still allows the forward backoff move away.
+  - **S5 Mode = `Motor 2 Limit(Rev)`** (GREEN wire).
+  - **Invert: unchecked** for all three (pins are active-low by default,
+    matching the normally-open-to-ground switch wiring).
+  - Do **not** use `Home(Auto)` - that makes the Roboclaw drive the motor at
+    startup on its own; homing is owned by the Pico state machine.
+  - Precondition: Roboclaw-forward = encoder counts up = away from the home
+    switch (step 6). If forward drives toward the switch, swap motor leads.
 - **Battery cutoffs:** main battery min/max for your supply.
 - **Encoder mode:** quadrature (default).
 
