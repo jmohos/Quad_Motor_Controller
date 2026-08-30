@@ -10,6 +10,7 @@ bool     RoboclawChannel::_busBegun = false;
 uint8_t  RoboclawChannel::_consecFails = 0;
 bool     RoboclawChannel::_backoff = false;
 uint32_t RoboclawChannel::_status = 0;
+uint32_t RoboclawChannel::_lastErrStatus = 0;
 bool     RoboclawChannel::_statusValid = false;
 uint16_t RoboclawChannel::_batt = 0;
 bool     RoboclawChannel::_battValid = false;
@@ -199,8 +200,12 @@ void RoboclawChannel::handleStatus(uint32_t status) {
     if (estop && !EstopOutput::halted()) Faults::raise(FAULT_RC_ESTOP);
     else                                 Faults::clear(FAULT_RC_ESTOP);
 
-    if (status & kStatusErrMask) Faults::raise(FAULT_RC_STATUS);
-    else                         Faults::clear(FAULT_RC_STATUS);
+    if (status & kStatusErrMask) {
+        _lastErrStatus = status;   // preserved for diagnosis after the transient
+        Faults::raise(FAULT_RC_STATUS);
+    } else {
+        Faults::clear(FAULT_RC_STATUS);
+    }
 }
 
 void RoboclawChannel::serviceBus(uint32_t tick) {
