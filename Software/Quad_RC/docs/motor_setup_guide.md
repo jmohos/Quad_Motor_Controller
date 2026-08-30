@@ -186,6 +186,39 @@ Roboclaw halts in hardware). Replug, `fault ack` to recover.
 
 ---
 
+## Worked example: wheelchair motor on M1
+
+400 PPR quadrature encoder, 21.5:1 gearbox, home switch at the most-CCW end
+of travel, Motion Studio velocity autotune results included:
+
+```
+# Rotation calibration (400 PPR x 4 edges; 21.5:1 gearbox -> 34400 counts/rev)
+cfg set m1.cpr 1600
+cfg set m1.gearratio 21.5
+
+# Velocity PID (from Motion Studio autotune - pushed to Roboclaw at boot)
+cfg set m1.velkp 2.08748
+cfg set m1.velki 0.26935
+cfg set m1.velkd 0
+cfg set m1.velmaxqpps 8600
+
+# Homing / travel
+cfg set m1.endstop switch
+cfg set m1.homeonstart on
+cfg set m1.homedir ccw          # seek reverse, toward lower counts
+cfg set m1.homespeed 30         # deg/s creep
+cfg set m1.hometimeout 20       # seconds
+cfg set m1.homedist 400         # deg - beyond full travel, with margin
+cfg set m1.travelmin 3          # deg - normal moves stay off the switch
+cfg set m1.travelmax 355        # adjust to the mechanism's real upper limit
+
+cfg save
+```
+
+Sanity numbers this implies: 34400 counts/output rev = 95.56 counts/deg;
+velmaxqpps 8600 = a free-run top speed of ~90 output-deg/s (~15 output RPM);
+homespeed 30 deg/s = ~2867 QPPS at the Roboclaw.
+
 ## Key reference
 
 | Key | Unit / values | Meaning |
