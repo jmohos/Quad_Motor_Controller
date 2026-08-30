@@ -59,6 +59,7 @@ void Settings::defaults() {
         ms.homeDir     = (uint8_t)HomeDir::CW;
         ms.invert      = 0;
         ms.jogMode     = (uint8_t)JogMode::VELOCITY;
+        ms.idleHold    = 0;   // fully free unless actively commanded
 
         ms.homeSpeedDps         = 30.0f;
         ms.homeTimeoutS         = 20.0f;
