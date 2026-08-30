@@ -1,0 +1,204 @@
+# Motor Configuration Guide
+
+How to configure a Quad Motor Controller board for its motors, from unconfigured
+board to verified first motion. Work through it in order — each step depends on
+the ones before it.
+
+All configuration happens on the USB serial console (open the PlatformIO
+monitor; the prompt appears whenever you connect). Settings live in RAM until
+`cfg save` writes them to flash. `cfg show` lists everything; `cfg show m1`
+filters one group.
+
+> **Status note:** homing (step 7) executes from firmware Phase 4 onward; the
+> settings can be entered now. Servo channels run from Phase 6.
+
+---
+
+## 1. Roboclaw provisioning (Motion Studio, once per unit)
+
+Do this over the Roboclaw's own USB port. These settings live in the Roboclaw
+and are deliberately *not* pushed by the firmware:
+
+- **Control mode:** Packet Serial, **115200 baud**, address **0x80** (128).
+- **S-pins** (if using the dual-wired endstops): S3 = M1 home/limit,
+  S4 = M2 home/limit, active-low.
+- **E-stop input enabled** for the line driven by the Pico (GPIO28).
+  Verify: with the firmware in FAULT (or unpowered), the Roboclaw must refuse
+  to drive.
+- **Battery cutoffs:** main battery min/max for your supply.
+- **Encoder mode:** quadrature (default).
+
+What the firmware *does* push into the Roboclaw at every boot: the velocity
+PID (`velkp/velki/velkd/velmaxqpps`). Anything you tune in Motion Studio but
+don't copy into `cfg` is overwritten at the next boot (step 5).
+
+## 2. Board identity
+
+```
+cfg set station <1-254>     RS485 station ID for this figure
+cfg set rcaddr 128          only if the Roboclaw address was changed
+```
+
+## 3. Motor type and attachments (per motor: m1., m2.)
+
+```
+cfg set m1.type roboclaw    roboclaw | bts7960
+cfg set m1.encoder quad     quad (via Roboclaw) | as5600 | none
+cfg set m1.endstop none     none | switch (homing/limit switch wired)
+```
+
+A motor that only ever spins continuously (wheels) needs no endstop and can
+use `encoder none` if it runs open loop — position/velocity closed loop then
+refuse commands by design.
+
+## 4. Rotation calibration
+
+Counts per output-shaft rev = `cpr × gearratio`.
+
+```
+cfg set m1.cpr <encoder PPR x 4>       counts per MOTOR shaft rev
+cfg set m1.gearratio <motor revs per output rev>   1.0 if encoder on output
+```
+
+Worked example — wheelchair motor, 400 PPR encoder, 21.5:1 gearbox:
+
+```
+cfg set m1.cpr 1600
+cfg set m1.gearratio 21.5        -> 34400 counts per output rev
+```
+
+**Verify:** rotate the output shaft exactly one revolution by hand. `mot`
+must show the encoder change ≈ cpr × gearratio counts and `pos` change
+≈ 360.0 deg. This one test proves both values.
+
+## 5. Velocity PID (Motion Studio autotune → cfg)
+
+1. **Disconnect the Pico↔Roboclaw serial cable** (or power the Pico off) —
+   the firmware re-commands each motor every 40 ms and will fight autotune.
+2. In Motion Studio run velocity autotune for each motor (motor must be free
+   to spin). Note the resulting **P, I, D and QPPS** values.
+3. Reconnect, then transfer:
+
+```
+cfg set m1.velkp <P>
+cfg set m1.velki <I>
+cfg set m1.velkd <D>
+cfg set m1.velmaxqpps <QPPS>     the measured free-run speed - scales the PID
+cfg save
+```
+
+4. Reboot with serial connected, then *Read Settings* in Motion Studio: the
+   velocity PID it shows must equal your `cfg` values. That proves the boot
+   push chain.
+
+## 6. Polarity
+
+Convention: positive command = encoder counts up = `pos` increases.
+
+1. In Motion Studio (or with `jog m1 duty 10`), drive gently forward.
+2. If the encoder counts *down* under forward drive, swap the encoder A/B
+   leads (preferred — fix it physically) or swap the motor leads.
+3. If counting is consistent but "forward" is backwards for the *mechanism*
+   (figure turns left when it should turn right), flip it logically:
+
+```
+cfg set m1.invert on
+```
+
+## 7. Motion behavior
+
+```
+cfg set m1.idle coast        coast = fully free when not commanded (default)
+                             hold  = servo zero velocity (gravity-loaded axes)
+cfg set m1.travelmin 0       position-command clamp, output-shaft degrees
+cfg set m1.travelmax 355
+cfg set m1.traversevel 90    default speed for position moves, deg/s
+cfg set m1.jog vel           manual-screen knob mode: duty | vel | pos
+```
+
+Position outer-loop PID (runs on the Pico; defaults are gentle starting
+values — tune after first motion):
+
+```
+cfg set m1.poskp 3.0
+cfg set m1.poski 0.0
+cfg set m1.poskd 0.0
+```
+
+Homing (executes from Phase 4; requires `endstop switch`):
+
+```
+cfg set m1.homeonstart on    home this motor during startup
+cfg set m1.homedir cw        direction it travels seeking the switch
+cfg set m1.homespeed 30      creep speed, deg/s
+cfg set m1.hometimeout 20    abort + fault after this many seconds
+cfg set m1.homedist 400      abort + fault after this much travel, deg
+```
+
+## 8. Servos (s3., s4.)
+
+```
+cfg set s3.min 0             command clamp, degrees
+cfg set s3.max 180
+cfg set s3.startup 90        position taken during startup
+cfg set s3.slew 90           max slew rate, deg/s
+```
+
+## 9. Save and verify persistence
+
+```
+cfg save
+reboot
+cfg show
+```
+
+Everything must read back. `faults` should show no `NVM DEFAULTS` entry.
+
+## 10. First motion checklist
+
+Motor free to rotate, hands clear, `mot` in one eye:
+
+1. `status` — state LOCAL (or REMOTE), no faults, `bus: online` in `mot`.
+2. `manual on`
+3. **Open loop first:** `jog m1 duty 10` — correct direction, counts up.
+   `jog m1 stop`.
+4. **Closed-loop velocity:** `jog m1 vel 30` — `mot` shows `vel` settling
+   near 30 dps. Raise gradually. `jog m1 stop`.
+5. **Position:** `jog m1 pos 90` — moves at `traversevel`, settles at 90 deg
+   without hunting. If it oscillates, lower `poskp`; if it crawls the last
+   degrees, raise `poskp` slightly or add a little `poski`.
+6. `jog stop`, `manual off`, `cfg save` for anything you touched.
+
+**Safety cross-checks while jogging:** pull the Pico↔Roboclaw serial cable —
+motor must stop within ~a second (comm fault → FAULT state → E-stop line low →
+Roboclaw halts in hardware). Replug, `fault ack` to recover.
+
+---
+
+## Key reference
+
+| Key | Unit / values | Meaning |
+|---|---|---|
+| `station` | 1–254 | AnimCom RS485 station ID |
+| `rcaddr` | 128 default | Roboclaw packet-serial address |
+| `mN.type` | roboclaw, bts7960 | drive electronics for this motor |
+| `mN.encoder` | quad, as5600, none | feedback source |
+| `mN.endstop` | none, switch | homing/limit switch fitted |
+| `mN.cpr` | counts | encoder PPR × 4, per motor shaft rev |
+| `mN.gearratio` | ratio | motor revs per output rev |
+| `mN.invert` | off, on | flip logical direction (command + feedback) |
+| `mN.idle` | coast, hold | behavior when nothing commands the motor |
+| `mN.velkp/ki/kd` | float | Roboclaw velocity PID (pushed at boot) |
+| `mN.velmaxqpps` | QPPS | free-run speed from autotune (scales PID) |
+| `mN.poskp/ki/kd` | float | Pico position outer-loop PID |
+| `mN.travelmin/max` | deg | position-command clamp |
+| `mN.traversevel` | deg/s | default position-move speed |
+| `mN.jog` | duty, vel, pos | manual-mode knob behavior |
+| `mN.homeonstart` | off, on | home during startup (Phase 4) |
+| `mN.homedir` | cw, ccw | homing seek direction |
+| `mN.homespeed` | deg/s | homing creep speed |
+| `mN.hometimeout` | s | homing abort limit |
+| `mN.homedist` | deg | homing travel abort limit |
+| `sN.min/max` | deg | servo command clamp (s3, s4) |
+| `sN.startup` | deg | servo startup position |
+| `sN.slew` | deg/s | servo max slew rate |
