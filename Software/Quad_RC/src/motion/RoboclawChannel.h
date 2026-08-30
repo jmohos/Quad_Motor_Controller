@@ -50,6 +50,12 @@ public:
     static void beginBus();                  // UART up, probe, push PIDs
     static void serviceBus(uint32_t tick);   // one transaction per tick
     static bool busOnline()   { return !_backoff; }
+    static bool busConfigured() { return _busBegun; }
+    // BOOT gate: true once the Roboclaw has answered, or the power-up grace
+    // window has expired (at which point the comm fault has been raised).
+    // Power-up order is uncontrolled on a float - the Roboclaw may come up
+    // seconds after the Pico, and that must not strand the system in FAULT.
+    static bool busResolved();
     static uint32_t statusReg(bool& valid) { valid = _statusValid; return _status; }
     static uint32_t lastErrStatus() { return _lastErrStatus; }  // reg at last RC_STATUS raise
     static uint16_t battMv(bool& valid)    { valid = _battValid;   return _batt; }
@@ -75,6 +81,10 @@ private:
     static RoboClawDriver   _rc;
     static RoboclawChannel* _ch[Board::NUM_MOTORS];
     static bool     _busBegun;
+    static bool     _everOnline;     // answered at least once since boot
+    static bool     _provisioned;    // version read + PIDs pushed
+    static bool     _graceRaised;    // comm fault raised after boot grace
+    static uint32_t _busStartMs;
     static uint8_t  _consecFails;
     static bool     _backoff;
     static uint32_t _status;
@@ -87,4 +97,5 @@ private:
     static void txResult(bool ok);
     static void handleStatus(uint32_t status);
     static bool motorIsRoboclaw(uint8_t m);
+    static void provision();         // read version, push stored PIDs
 };
