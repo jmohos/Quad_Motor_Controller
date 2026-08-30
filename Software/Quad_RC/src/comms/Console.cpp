@@ -209,7 +209,11 @@ void Console::handleLine(char* line) {
                        : "refused - must be in an operating state (not BOOT/FAULT)");
     }
     else if (strcasecmp(argv[0], "manual") == 0) {
-        if      (argc >= 2 && strcasecmp(argv[1], "on")  == 0) { StateMachine::requestManual(true);  Serial.println("manual mode requested"); }
+        if (argc >= 2 && strcasecmp(argv[1], "on") == 0) {
+            if (StateMachine::requestManual(true)) Serial.println("manual mode requested");
+            else Serial.printf("refused - state is %s (recover with 'fault ack' first if faulted)\r\n",
+                               sysStateName(StateMachine::state()));
+        }
         else if (argc >= 2 && strcasecmp(argv[1], "off") == 0) { StateMachine::requestManual(false); Serial.println("manual mode released"); }
         else Serial.println("usage: manual on|off");
     }
@@ -276,6 +280,11 @@ void Console::cmdFaults() {
                       (active & m) ? "ACTIVE" : "",
                       ((active & m) && (latched & m)) ? "+" : "",
                       (latched & m) ? "latched" : "");
+    }
+    if ((active | latched) & (1u << FAULT_RC_STATUS)) {
+        Snapshot s = SharedState::read();
+        Serial.printf("     RCLAW STATUS register at fault: 0x%08lx (unit status bits, manual p.36)\r\n",
+                      (unsigned long)s.rcLastErrStatus);
     }
 }
 

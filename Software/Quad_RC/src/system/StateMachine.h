@@ -27,7 +27,17 @@ public:
     static bool     manualRequested() { return _manualReq; }
 
     // --- core 0 requests (console now, UI screens later) ---
-    static void requestManual(bool enter) { _manualReq = enter; }
+    // Entering manual is only possible from an operating state; returns false
+    // (and changes nothing) from BOOT/HOME/FAULT so callers can tell the user.
+    static bool requestManual(bool enter) {
+        if (enter) {
+            SysState s = _state;
+            if (s != SysState::ONLINE_REMOTE_OP && s != SysState::OFFLINE_LOCAL_OP &&
+                s != SysState::MANUAL_LOCAL_OP) return false;
+        }
+        _manualReq = enter;
+        return true;
+    }
     static bool requestFaultAck();          // false if a critical cause is still active
     static bool requestHome();              // re-home from an operating state
     static void simLink(bool online)      { _linkOnline = online; }  // Phase 6 removes

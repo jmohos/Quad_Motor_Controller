@@ -194,6 +194,7 @@ void loop1() {
     }
     s.rcBusOnline = RoboclawChannel::busOnline();
     s.rcStatusReg = RoboclawChannel::statusReg(s.rcStatusValid);
+    s.rcLastErrStatus = RoboclawChannel::lastErrStatus();
     s.rcBattMv    = RoboclawChannel::battMv(s.rcBattValid);
     s.rcErrCount  = RoboclawChannel::errCount();
 
