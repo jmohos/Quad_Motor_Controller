@@ -7,6 +7,10 @@
 RoboClawDriver   RoboclawChannel::_rc;
 RoboclawChannel* RoboclawChannel::_ch[Board::NUM_MOTORS] = {nullptr, nullptr};
 bool     RoboclawChannel::_busBegun = false;
+bool     RoboclawChannel::_everOnline = false;
+bool     RoboclawChannel::_provisioned = false;
+bool     RoboclawChannel::_graceRaised = false;
+uint32_t RoboclawChannel::_busStartMs = 0;
 uint8_t  RoboclawChannel::_consecFails = 0;
 bool     RoboclawChannel::_backoff = false;
 uint32_t RoboclawChannel::_status = 0;
@@ -18,6 +22,7 @@ char     RoboclawChannel::_version[48] = "";
 
 static constexpr uint8_t  kCommFailThreshold = 5;
 static constexpr uint32_t kBackoffProbeTicks = 100;   // 0.5 s at 200 Hz
+static constexpr uint32_t kBootGraceMs       = 3000;  // Roboclaw power-up window
 
 // Roboclaw status bits that mean "stop the show" (FAULT_RC_STATUS).
 // Speed/position error bits are deliberately excluded - the Pico runs its
@@ -146,33 +151,50 @@ void RoboclawChannel::update(float dt) {
 // ---------------------------------------------------------------------------
 // Shared bus
 // ---------------------------------------------------------------------------
+void RoboclawChannel::provision() {
+    // One-time bus provisioning, deferred until the Roboclaw answers: read
+    // the firmware version and push the stored velocity PIDs. Skipping the
+    // PID push (the old behavior when the Roboclaw powered up late) left
+    // the motor running whatever tune the Roboclaw happened to hold.
+    if (!_rc.readVersion(_version, sizeof(_version))) return;
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        if (!motorIsRoboclaw(m)) continue;
+        const MotorSettings& ms = Settings::d.motor[m];
+        _rc.setVelocityPID(m, ms.velKp, ms.velKi, ms.velKd, ms.velMaxQpps);
+    }
+    _provisioned = true;
+}
+
 void RoboclawChannel::beginBus() {
     if (!(motorIsRoboclaw(0) || motorIsRoboclaw(1))) return;   // BTS-only board
 
     _rc.begin(Serial2, Board::ROBOCLAW_TX, Board::ROBOCLAW_RX,
               Board::ROBOCLAW_BAUD, Settings::d.rcAddr);
     _busBegun = true;
+    _busStartMs = millis();
 
-    if (_rc.readVersion(_version, sizeof(_version))) {
-        // Push stored velocity PIDs into the Roboclaw for configured motors.
-        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-            if (!motorIsRoboclaw(m)) continue;
-            const MotorSettings& ms = Settings::d.motor[m];
-            _rc.setVelocityPID(m, ms.velKp, ms.velKi, ms.velKd, ms.velMaxQpps);
-        }
+    provision();
+    if (_provisioned) {
+        _everOnline = true;
     } else {
-        // Nobody home - fault immediately so BOOT surfaces it, then let the
-        // backoff prober keep looking for it.
+        // Not answering yet - probably still powering up. No fault yet: the
+        // backoff prober keeps looking and the BOOT state waits on
+        // busResolved(); the fault raises only if the grace window expires.
         _version[0] = '\0';
         _consecFails = kCommFailThreshold;
         _backoff = true;
-        Faults::raise(FAULT_RC_COMM);
     }
+}
+
+bool RoboclawChannel::busResolved() {
+    if (!_busBegun) return true;   // no Roboclaw configured
+    return _everOnline || (millis() - _busStartMs > kBootGraceMs);
 }
 
 void RoboclawChannel::txResult(bool ok) {
     if (ok) {
         _consecFails = 0;
+        _everOnline = true;
         if (_backoff) {
             _backoff = false;
             Faults::clear(FAULT_RC_COMM);   // latched history stays until ack
@@ -223,11 +245,20 @@ void RoboclawChannel::serviceBus(uint32_t tick) {
     // Comm lost: don't burn 3 ms timeouts every tick - probe at 2 Hz until
     // the Roboclaw answers, then resume the normal rotation.
     if (_backoff) {
+        // Boot grace expired with no contact yet: now it's a real fault.
+        if (!_everOnline && !_graceRaised &&
+            millis() - _busStartMs > kBootGraceMs) {
+            _graceRaised = true;
+            Faults::raise(FAULT_RC_COMM);
+        }
         if (tick % kBackoffProbeTicks != 0) return;
         bool valid = false;
         uint32_t st = _rc.readStatus(valid);
         txResult(valid);
-        if (valid) handleStatus(st);
+        if (valid) {
+            handleStatus(st);
+            if (!_provisioned) provision();   // late power-up: finish setup
+        }
         return;
     }
 

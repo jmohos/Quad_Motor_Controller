@@ -2,6 +2,7 @@
 #include "../board/Board.h"
 #include "../drivers/EstopOutput.h"
 #include "../motion/Homing.h"
+#include "../motion/RoboclawChannel.h"
 #include "Faults.h"
 #include "Settings.h"
 
@@ -58,7 +59,11 @@ void StateMachine::update(uint32_t nowMs) {
     switch (_state) {
 
     case SysState::BOOT:
-        if (nowMs - _stateEnteredMs >= kBootDwellMs) {
+        // Hold BOOT until the Roboclaw has answered or its power-up grace
+        // has expired (uncontrolled power sequencing on the float) - homing
+        // must not start against a bus that is still waking up.
+        if (nowMs - _stateEnteredMs >= kBootDwellMs &&
+            RoboclawChannel::busResolved()) {
             bool anyHome = false;
             for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
                 const MotorSettings& ms = Settings::d.motor[m];
