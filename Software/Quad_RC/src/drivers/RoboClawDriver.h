@@ -44,28 +44,37 @@ public:
     bool     readVersion(char* buf, uint8_t bufLen);
     uint32_t errorCount() const { return _errCount; }
 
-    // Unit status bits, 32-bit response (firmware 4.x - the legacy 16-bit
-    // decode mis-framed the reply and failed CRC on every status poll).
-    static constexpr uint32_t STATUS_ESTOP           = 0x000001;
-    static constexpr uint32_t STATUS_TEMP_ERR        = 0x000002;
-    static constexpr uint32_t STATUS_TEMP2_ERR       = 0x000004;
-    static constexpr uint32_t STATUS_MBATT_HIGH      = 0x000008;
-    static constexpr uint32_t STATUS_LBATT_HIGH      = 0x000010;
-    static constexpr uint32_t STATUS_LBATT_LOW       = 0x000020;
-    static constexpr uint32_t STATUS_M1_FAULT        = 0x000040;
-    static constexpr uint32_t STATUS_M2_FAULT        = 0x000080;
-    static constexpr uint32_t STATUS_M1_SPEED_ERR    = 0x000100;
-    static constexpr uint32_t STATUS_M2_SPEED_ERR    = 0x000200;
-    static constexpr uint32_t STATUS_M1_POS_ERR      = 0x000400;
-    static constexpr uint32_t STATUS_M2_POS_ERR      = 0x000800;
-    static constexpr uint32_t STATUS_M1_CURRENT_ERR  = 0x001000;
-    static constexpr uint32_t STATUS_M2_CURRENT_ERR  = 0x002000;
-    static constexpr uint32_t STATUS_M1_OVERCUR_WARN = 0x010000;
-    static constexpr uint32_t STATUS_M2_OVERCUR_WARN = 0x020000;
-    static constexpr uint32_t STATUS_MBATT_HIGH_WARN = 0x040000;
-    static constexpr uint32_t STATUS_MBATT_LOW_WARN  = 0x080000;
-    static constexpr uint32_t STATUS_TEMP_WARN       = 0x100000;
-    static constexpr uint32_t STATUS_TEMP2_WARN      = 0x200000;
+    // Unit status bits (cmd 90) - transcribed from the user manual p.76
+    // table, NOT the generic layout. Semantics from the same page: warning
+    // flags AND the E-Stop bit clear automatically when read; other error
+    // flags persist (nominally until reset - M1/M2 driver faults have been
+    // observed to self-clear when the bridge recovers).
+    static constexpr uint32_t STATUS_ESTOP           = 0x00000001;  // clears on read
+    static constexpr uint32_t STATUS_TEMP_ERR        = 0x00000002;
+    static constexpr uint32_t STATUS_TEMP2_ERR       = 0x00000004;
+    static constexpr uint32_t STATUS_LBATT_HIGH      = 0x00000010;
+    static constexpr uint32_t STATUS_LBATT_LOW       = 0x00000020;
+    static constexpr uint32_t STATUS_M1_FAULT        = 0x00000040;
+    static constexpr uint32_t STATUS_M2_FAULT        = 0x00000080;
+    static constexpr uint32_t STATUS_M1_SPEED_ERR    = 0x00000100;
+    static constexpr uint32_t STATUS_M2_SPEED_ERR    = 0x00000200;
+    static constexpr uint32_t STATUS_M1_POS_ERR      = 0x00000400;
+    static constexpr uint32_t STATUS_M2_POS_ERR      = 0x00000800;
+    static constexpr uint32_t STATUS_M1_CURRENT_ERR  = 0x00001000;
+    static constexpr uint32_t STATUS_M2_CURRENT_ERR  = 0x00002000;
+    static constexpr uint32_t STATUS_M1_OVERCUR_WARN = 0x00010000;
+    static constexpr uint32_t STATUS_M2_OVERCUR_WARN = 0x00020000;
+    static constexpr uint32_t STATUS_MBATT_HIGH_WARN = 0x00040000;
+    static constexpr uint32_t STATUS_MBATT_LOW_WARN  = 0x00080000;
+    static constexpr uint32_t STATUS_TEMP_WARN       = 0x00100000;
+    static constexpr uint32_t STATUS_TEMP2_WARN      = 0x00200000;
+    static constexpr uint32_t STATUS_S4_LIMIT        = 0x00400000;
+    static constexpr uint32_t STATUS_S5_LIMIT        = 0x00800000;
+    static constexpr uint32_t STATUS_M1_IDLE         = 0x01000000;
+    static constexpr uint32_t STATUS_M2_IDLE         = 0x02000000;
+    static constexpr uint32_t STATUS_RESET_WARN      = 0x20000000;
+    static constexpr uint32_t STATUS_M1_REGEN_WARN   = 0x40000000;
+    static constexpr uint32_t STATUS_M2_REGEN_WARN   = 0x80000000;
 
 private:
     HardwareSerial* _uart = nullptr;

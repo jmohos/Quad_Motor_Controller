@@ -22,10 +22,11 @@ static constexpr uint32_t kBackoffProbeTicks = 100;   // 0.5 s at 200 Hz
 // Roboclaw status bits that mean "stop the show" (FAULT_RC_STATUS).
 // Speed/position error bits are deliberately excluded - the Pico runs its
 // own POS_RUNAWAY supervision, and those bits nuisance-trip during tuning.
+// Warnings (upper bits) never enter this mask: the Roboclaw self-manages
+// those and they clear on read.
 static constexpr uint32_t kStatusErrMask =
     RoboClawDriver::STATUS_TEMP_ERR       | RoboClawDriver::STATUS_TEMP2_ERR      |
-    RoboClawDriver::STATUS_MBATT_HIGH     | RoboClawDriver::STATUS_LBATT_HIGH     |
-    RoboClawDriver::STATUS_LBATT_LOW      |
+    RoboClawDriver::STATUS_LBATT_HIGH     | RoboClawDriver::STATUS_LBATT_LOW      |
     RoboClawDriver::STATUS_M1_FAULT       | RoboClawDriver::STATUS_M2_FAULT       |
     RoboClawDriver::STATUS_M1_CURRENT_ERR | RoboClawDriver::STATUS_M2_CURRENT_ERR;
 
@@ -200,12 +201,20 @@ void RoboclawChannel::handleStatus(uint32_t status) {
     if (estop && !EstopOutput::halted()) Faults::raise(FAULT_RC_ESTOP);
     else                                 Faults::clear(FAULT_RC_ESTOP);
 
-    if (status & kStatusErrMask) {
-        _lastErrStatus = status;   // preserved for diagnosis after the transient
+    // Persistence filter: a single-poll error blip (e.g. a momentary M1
+    // driver fault as the hardware limit slams a high-inertia motor to a
+    // stop) is recorded for diagnosis but does not stop the show. The
+    // critical fault raises only when the same error bit survives two
+    // consecutive polls (~1.3 s apart) - a genuine stuck fault always does.
+    static uint32_t prevErrBits = 0;
+    uint32_t errBits = status & kStatusErrMask;
+    if (errBits) _lastErrStatus = status;      // captured even for blips
+    if (errBits & prevErrBits) {
         Faults::raise(FAULT_RC_STATUS);
-    } else {
+    } else if (!errBits) {
         Faults::clear(FAULT_RC_STATUS);
     }
+    prevErrBits = errBits;
 }
 
 void RoboclawChannel::serviceBus(uint32_t tick) {
