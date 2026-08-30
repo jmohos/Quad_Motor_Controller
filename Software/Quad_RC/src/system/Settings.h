@@ -27,7 +27,7 @@ struct MotorSettings {
     uint8_t  homeDir;              // HomeDir
     uint8_t  invert;               // 0/1 - flip drive + feedback sign
     uint8_t  jogMode;              // JogMode - manual-screen knob behavior
-    uint8_t  _pad;
+    uint8_t  idleHold;             // idle (no active command): 0=coast free, 1=servo-hold 0 vel
 
     float    homeSpeedDps;         // creep speed toward endstop
     float    homeTimeoutS;         // abort homing after this long

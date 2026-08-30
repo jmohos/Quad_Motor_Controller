@@ -22,6 +22,7 @@ const char* kEncoderTypeNames[] = {"none", "quad", "as5600"};
 const char* kEndstopTypeNames[] = {"none", "switch"};
 const char* kHomeDirNames[]     = {"cw", "ccw"};
 const char* kJogModeNames[]     = {"duty", "vel", "pos"};
+const char* kIdleNames[]        = {"coast", "hold"};
 const char* kBoolNames[]        = {"off", "on"};
 
 struct Field {
@@ -104,6 +105,7 @@ void Console::buildFieldTable() {
         addField(pre, "homedir",     Field::EN,  &ms.homeDir,     kHomeDirNames, 2);
         addField(pre, "invert",      Field::EN,  &ms.invert,      kBoolNames, 2);
         addField(pre, "jog",         Field::EN,  &ms.jogMode,     kJogModeNames, 3);
+        addField(pre, "idle",        Field::EN,  &ms.idleHold,    kIdleNames, 2);
         addField(pre, "homespeed",   Field::F32, &ms.homeSpeedDps);
         addField(pre, "hometimeout", Field::F32, &ms.homeTimeoutS);
         addField(pre, "homedist",    Field::F32, &ms.homeDistanceLimitDeg);

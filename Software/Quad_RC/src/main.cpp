@@ -82,6 +82,14 @@ void setup1() {
     StateMachine::begin();
 }
 
+// Idle policy when nothing actively commands speed/position: per-motor NVM
+// choice between fully free (coast, default) and servo-holding zero velocity
+// (hold - for axes that must not backdrive, e.g. gravity-loaded lifts).
+static void applyIdle(MotorChannel* ch, uint8_t m) {
+    if (Settings::d.motor[m].idleHold) ch->stop();
+    else                               ch->coast();
+}
+
 static void applyStateToChannels(SysState state, float dt) {
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         MotorChannel* ch = g_motor[m];
@@ -94,14 +102,14 @@ static void applyStateToChannels(SysState state, float dt) {
                 case JogKind::VELOCITY: ch->setVelocity(jr.value); break;
                 case JogKind::POSITION: ch->setPosition(jr.value); break;
                 case JogKind::DUTY:     ch->setDutyPct(jr.value);  break;
-                default:                ch->stop();                break;
+                default:                applyIdle(ch, m);          break;
             }
             break;
         }
         case SysState::HOME:               // Phase 4 sequencer drives here
         case SysState::ONLINE_REMOTE_OP:   // Phase 6 animation drives here
         case SysState::OFFLINE_LOCAL_OP:
-            ch->stop();
+            applyIdle(ch, m);
             break;
         case SysState::BOOT:
         case SysState::FAULT:
