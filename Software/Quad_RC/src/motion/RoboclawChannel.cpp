@@ -8,7 +8,7 @@ RoboclawChannel* RoboclawChannel::_ch[Board::NUM_MOTORS] = {nullptr, nullptr};
 bool     RoboclawChannel::_busBegun = false;
 uint8_t  RoboclawChannel::_consecFails = 0;
 bool     RoboclawChannel::_backoff = false;
-uint16_t RoboclawChannel::_status = 0;
+uint32_t RoboclawChannel::_status = 0;
 bool     RoboclawChannel::_statusValid = false;
 uint16_t RoboclawChannel::_batt = 0;
 bool     RoboclawChannel::_battValid = false;
@@ -18,12 +18,14 @@ static constexpr uint8_t  kCommFailThreshold = 5;
 static constexpr uint32_t kBackoffProbeTicks = 100;   // 0.5 s at 200 Hz
 
 // Roboclaw status bits that mean "stop the show" (FAULT_RC_STATUS).
-static constexpr uint16_t kStatusErrMask =
-    RoboClawDriver::STATUS_M1_OVERCUR | RoboClawDriver::STATUS_M2_OVERCUR |
-    RoboClawDriver::STATUS_TEMP_ERR   |
-    RoboClawDriver::STATUS_MBATT_HIGH | RoboClawDriver::STATUS_LBATT_HIGH |
-    RoboClawDriver::STATUS_LBATT_LOW  |
-    RoboClawDriver::STATUS_M1_FAULT   | RoboClawDriver::STATUS_M2_FAULT;
+// Speed/position error bits are deliberately excluded - the Pico runs its
+// own POS_RUNAWAY supervision, and those bits nuisance-trip during tuning.
+static constexpr uint32_t kStatusErrMask =
+    RoboClawDriver::STATUS_TEMP_ERR       | RoboClawDriver::STATUS_TEMP2_ERR      |
+    RoboClawDriver::STATUS_MBATT_HIGH     | RoboClawDriver::STATUS_LBATT_HIGH     |
+    RoboClawDriver::STATUS_LBATT_LOW      |
+    RoboClawDriver::STATUS_M1_FAULT       | RoboClawDriver::STATUS_M2_FAULT       |
+    RoboClawDriver::STATUS_M1_CURRENT_ERR | RoboClawDriver::STATUS_M2_CURRENT_ERR;
 
 // ---------------------------------------------------------------------------
 // Per-channel
@@ -168,7 +170,7 @@ void RoboclawChannel::txResult(bool ok) {
     }
 }
 
-void RoboclawChannel::handleStatus(uint16_t status) {
+void RoboclawChannel::handleStatus(uint32_t status) {
     _status = status;
     _statusValid = true;
 
@@ -187,7 +189,7 @@ void RoboclawChannel::serviceBus(uint32_t tick) {
     if (_backoff) {
         if (tick % kBackoffProbeTicks != 0) return;
         bool valid = false;
-        uint16_t st = _rc.readStatus(valid);
+        uint32_t st = _rc.readStatus(valid);
         txResult(valid);
         if (valid) handleStatus(st);
         return;
@@ -234,7 +236,7 @@ void RoboclawChannel::serviceBus(uint32_t tick) {
     case 1:   // status register, ~1.5 Hz
         if (tick % 128 == 1) {
             bool valid = false;
-            uint16_t st = _rc.readStatus(valid);
+            uint32_t st = _rc.readStatus(valid);
             txResult(valid);
             if (valid) handleStatus(st);
         }

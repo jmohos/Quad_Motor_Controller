@@ -384,7 +384,7 @@ void Console::cmdMot() {
     Serial.printf("bus: %s | fw '%s' | tx errs %lu",
                   s.rcBusOnline ? "online" : "OFFLINE (backoff probe 2 Hz)",
                   ver, (unsigned long)s.rcErrCount);
-    if (s.rcStatusValid) Serial.printf(" | status 0x%04x", s.rcStatusReg);
+    if (s.rcStatusValid) Serial.printf(" | status 0x%08lx", (unsigned long)s.rcStatusReg);
     if (s.rcBattValid)   Serial.printf(" | batt %u.%02u V", s.rcBattMv / 1000, (s.rcBattMv % 1000) / 10);
     Serial.println();
 }

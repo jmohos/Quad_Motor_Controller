@@ -50,7 +50,7 @@ public:
     static void beginBus();                  // UART up, probe, push PIDs
     static void serviceBus(uint32_t tick);   // one transaction per tick
     static bool busOnline()   { return !_backoff; }
-    static uint16_t statusReg(bool& valid) { valid = _statusValid; return _status; }
+    static uint32_t statusReg(bool& valid) { valid = _statusValid; return _status; }
     static uint16_t battMv(bool& valid)    { valid = _battValid;   return _batt; }
     static uint32_t errCount();
     static void getVersion(char* buf, uint8_t len);
@@ -75,13 +75,13 @@ private:
     static bool     _busBegun;
     static uint8_t  _consecFails;
     static bool     _backoff;
-    static uint16_t _status;
+    static uint32_t _status;
     static bool     _statusValid;
     static uint16_t _batt;
     static bool     _battValid;
     static char     _version[48];
 
     static void txResult(bool ok);
-    static void handleStatus(uint16_t status);
+    static void handleStatus(uint32_t status);
     static bool motorIsRoboclaw(uint8_t m);
 };

@@ -20,10 +20,11 @@ void RoboClawDriver::_writeCrc() {
 }
 
 bool RoboClawDriver::_readBytes(uint8_t* buf, uint8_t n) {
-    uint32_t deadline = millis() + Board::ROBOCLAW_REPLY_TIMEOUT_MS;
+    // micros-based: a millis deadline of +3 can really mean +2.0 ms.
+    uint32_t deadline = micros() + Board::ROBOCLAW_REPLY_TIMEOUT_MS * 1000u;
     for (uint8_t i = 0; i < n; i++) {
         while (!_uart->available()) {
-            if ((int32_t)(millis() - deadline) > 0) return false;
+            if ((int32_t)(micros() - deadline) > 0) return false;
         }
         buf[i] = (uint8_t)_uart->read();
     }
@@ -201,7 +202,7 @@ bool RoboClawDriver::setVelocityPID(uint8_t motorIdx, float kp, float ki,
     return ok;
 }
 
-uint16_t RoboClawDriver::readStatus(bool& valid) {
+uint32_t RoboClawDriver::readStatus(bool& valid) {
     valid = false;
     _flush();
     _crcReset();
@@ -209,12 +210,12 @@ uint16_t RoboClawDriver::readStatus(bool& valid) {
     _writeByte(CMD_GET_STATUS);
 
     uint8_t b;
-    uint16_t status = 0;
-    if (!_readCrcByte(b)) { _errCount++; return 0; }
-    status = (uint16_t)b << 8;
-    if (!_readCrcByte(b)) { _errCount++; return 0; }
-    status |= b;
-    if (!_checkCrc())     { _errCount++; return 0; }
+    uint32_t status = 0;
+    for (uint8_t i = 0; i < 4; i++) {
+        if (!_readCrcByte(b)) { _errCount++; return 0; }
+        status = (status << 8) | b;
+    }
+    if (!_checkCrc())         { _errCount++; return 0; }
     valid = true;
     return status;
 }

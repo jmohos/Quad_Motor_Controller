@@ -37,7 +37,7 @@ struct Snapshot {
 
     MotorSnap motor[Board::NUM_MOTORS];
     bool     rcBusOnline;          // Roboclaw answering on packet serial
-    uint16_t rcStatusReg;
+    uint32_t rcStatusReg;          // 32-bit unit status (fw 4.x)
     bool     rcStatusValid;
     uint16_t rcBattMv;
     bool     rcBattValid;
