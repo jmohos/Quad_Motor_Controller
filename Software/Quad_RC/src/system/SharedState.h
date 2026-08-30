@@ -13,6 +13,16 @@
 #include "../board/Board.h"
 #include "States.h"
 
+struct MotorSnap {
+    uint8_t mode;                  // ChannelMode
+    float   posDeg;
+    float   velDps;
+    float   target;
+    int32_t encCounts;
+    int32_t cmdQpps;
+    bool    configuredRoboclaw;    // false = BTS (Phase 5) or unconfigured
+};
+
 struct Snapshot {
     uint32_t tick;                 // control-loop tick counter
     uint32_t loopMaxUs;            // worst-case loop body time since boot
@@ -21,11 +31,17 @@ struct Snapshot {
     uint32_t faultsActive;
     uint32_t faultsLatched;
 
-    bool     endstopTripped[Board::NUM_MOTORS];   // debounce comes in Phase 3
+    bool     endstopTripped[Board::NUM_MOTORS];   // debounced
     bool     estopHalted;          // true = E-stop line at halt level
     bool     linkOnline;           // AnimCom master present (simulated until Phase 6)
 
-    // Motion fields (positions, velocities, targets) join in Phase 3.
+    MotorSnap motor[Board::NUM_MOTORS];
+    bool     rcBusOnline;          // Roboclaw answering on packet serial
+    uint16_t rcStatusReg;
+    bool     rcStatusValid;
+    uint16_t rcBattMv;
+    bool     rcBattValid;
+    uint32_t rcErrCount;
 };
 
 class SharedState {

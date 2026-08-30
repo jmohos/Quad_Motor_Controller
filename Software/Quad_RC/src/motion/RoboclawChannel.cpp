@@ -1,0 +1,260 @@
+#include "RoboclawChannel.h"
+#include "../system/Faults.h"
+#include "../system/Settings.h"
+#include <string.h>
+
+RoboClawDriver   RoboclawChannel::_rc;
+RoboclawChannel* RoboclawChannel::_ch[Board::NUM_MOTORS] = {nullptr, nullptr};
+bool     RoboclawChannel::_busBegun = false;
+uint8_t  RoboclawChannel::_consecFails = 0;
+bool     RoboclawChannel::_backoff = false;
+uint16_t RoboclawChannel::_status = 0;
+bool     RoboclawChannel::_statusValid = false;
+uint16_t RoboclawChannel::_batt = 0;
+bool     RoboclawChannel::_battValid = false;
+char     RoboclawChannel::_version[48] = "";
+
+static constexpr uint8_t  kCommFailThreshold = 5;
+static constexpr uint32_t kBackoffProbeTicks = 100;   // 0.5 s at 200 Hz
+
+// Roboclaw status bits that mean "stop the show" (FAULT_RC_STATUS).
+static constexpr uint16_t kStatusErrMask =
+    RoboClawDriver::STATUS_M1_OVERCUR | RoboClawDriver::STATUS_M2_OVERCUR |
+    RoboClawDriver::STATUS_TEMP_ERR   |
+    RoboClawDriver::STATUS_MBATT_HIGH | RoboClawDriver::STATUS_LBATT_HIGH |
+    RoboClawDriver::STATUS_LBATT_LOW  |
+    RoboClawDriver::STATUS_M1_FAULT   | RoboClawDriver::STATUS_M2_FAULT;
+
+// ---------------------------------------------------------------------------
+// Per-channel
+// ---------------------------------------------------------------------------
+RoboclawChannel::RoboclawChannel(uint8_t motorIdx) : _m(motorIdx) {
+    _ch[motorIdx] = this;
+}
+
+bool RoboclawChannel::motorIsRoboclaw(uint8_t m) {
+    return _ch[m] != nullptr &&
+           Settings::d.motor[m].motorType == (uint8_t)MotorType::ROBOCLAW;
+}
+
+float RoboclawChannel::countsPerDeg() const {
+    const MotorSettings& ms = Settings::d.motor[_m];
+    float cpd = ((float)ms.countsPerRev * ms.gearRatio) / 360.0f;
+    return (cpd != 0.0f) ? cpd : 1.0f;
+}
+
+float RoboclawChannel::signf() const {
+    return Settings::d.motor[_m].invert ? -1.0f : 1.0f;
+}
+
+bool RoboclawChannel::begin() {
+    const MotorSettings& ms = Settings::d.motor[_m];
+    _posPid.setGains(ms.posKp, ms.posKi, ms.posKd);
+    _posPid.setOutputLimit(ms.traverseVelDps);
+    _mode = ChannelMode::COAST;
+    return true;
+}
+
+void RoboclawChannel::setVelocity(float dps) {
+    _mode = ChannelMode::VELOCITY;
+    _target = dps;
+}
+
+void RoboclawChannel::setPosition(float deg) {
+    const MotorSettings& ms = Settings::d.motor[_m];
+    if (_mode != ChannelMode::POSITION) _posPid.reset();
+    _mode = ChannelMode::POSITION;
+    _target = constrain(deg, ms.travelMinDeg, ms.travelMaxDeg);
+}
+
+void RoboclawChannel::setDutyPct(float pct) {
+    _mode = ChannelMode::DUTY;
+    _target = constrain(pct, -100.0f, 100.0f);
+}
+
+void RoboclawChannel::stop() {
+    if (_mode == ChannelMode::STOP) return;
+    _mode = ChannelMode::STOP;
+    _target = 0.0f;
+}
+
+void RoboclawChannel::coast() {
+    if (_mode == ChannelMode::COAST) return;
+    _mode = ChannelMode::COAST;
+    _target = 0.0f;
+}
+
+void RoboclawChannel::zeroHere(float deg) {
+    int32_t counts = (int32_t)(deg * countsPerDeg() * signf());
+    _rc.setEncoder(_m, counts);
+    _counts = counts;
+    _posDeg = deg;
+    _posPid.reset();
+}
+
+void RoboclawChannel::update(float dt) {
+    const MotorSettings& ms = Settings::d.motor[_m];
+
+    float cmdDps = 0.0f;
+    switch (_mode) {
+        case ChannelMode::VELOCITY:
+            cmdDps = _target;
+            break;
+        case ChannelMode::POSITION: {
+            _posPid.setGains(ms.posKp, ms.posKi, ms.posKd);
+            _posPid.setOutputLimit(ms.traverseVelDps);
+            cmdDps = _posPid.update(_target - _posDeg, dt);
+            break;
+        }
+        case ChannelMode::DUTY:
+            _outDuty = (int16_t)(_target * 327.67f * signf());
+            _outQpps = 0;
+            return;
+        case ChannelMode::STOP:
+        case ChannelMode::COAST:
+        default:
+            cmdDps = 0.0f;
+            break;
+    }
+
+    float qpps = cmdDps * countsPerDeg() * signf();
+    float lim  = (float)ms.velMaxQpps;
+    _outQpps = (int32_t)constrain(qpps, -lim, lim);
+    _outDuty = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Shared bus
+// ---------------------------------------------------------------------------
+void RoboclawChannel::beginBus() {
+    if (!(motorIsRoboclaw(0) || motorIsRoboclaw(1))) return;   // BTS-only board
+
+    _rc.begin(Serial2, Board::ROBOCLAW_TX, Board::ROBOCLAW_RX,
+              Board::ROBOCLAW_BAUD, Settings::d.rcAddr);
+    _busBegun = true;
+
+    if (_rc.readVersion(_version, sizeof(_version))) {
+        // Push stored velocity PIDs into the Roboclaw for configured motors.
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+            if (!motorIsRoboclaw(m)) continue;
+            const MotorSettings& ms = Settings::d.motor[m];
+            _rc.setVelocityPID(m, ms.velKp, ms.velKi, ms.velKd, ms.velMaxQpps);
+        }
+    } else {
+        // Nobody home - fault immediately so BOOT surfaces it, then let the
+        // backoff prober keep looking for it.
+        _version[0] = '\0';
+        _consecFails = kCommFailThreshold;
+        _backoff = true;
+        Faults::raise(FAULT_RC_COMM);
+    }
+}
+
+void RoboclawChannel::txResult(bool ok) {
+    if (ok) {
+        _consecFails = 0;
+        if (_backoff) {
+            _backoff = false;
+            Faults::clear(FAULT_RC_COMM);   // latched history stays until ack
+        }
+        return;
+    }
+    if (_consecFails < 255) _consecFails++;
+    if (_consecFails >= kCommFailThreshold && !_backoff) {
+        _backoff = true;
+        _statusValid = false;
+        _battValid = false;
+        Faults::raise(FAULT_RC_COMM);
+    }
+}
+
+void RoboclawChannel::handleStatus(uint16_t status) {
+    _status = status;
+    _statusValid = true;
+
+    if (status & RoboClawDriver::STATUS_ESTOP) Faults::raise(FAULT_RC_ESTOP);
+    else                                       Faults::clear(FAULT_RC_ESTOP);
+
+    if (status & kStatusErrMask) Faults::raise(FAULT_RC_STATUS);
+    else                         Faults::clear(FAULT_RC_STATUS);
+}
+
+void RoboclawChannel::serviceBus(uint32_t tick) {
+    if (!_busBegun) return;
+
+    // Comm lost: don't burn 3 ms timeouts every tick - probe at 2 Hz until
+    // the Roboclaw answers, then resume the normal rotation.
+    if (_backoff) {
+        if (tick % kBackoffProbeTicks != 0) return;
+        bool valid = false;
+        uint16_t st = _rc.readStatus(valid);
+        txResult(valid);
+        if (valid) handleStatus(st);
+        return;
+    }
+
+    switch (tick % 8) {
+    case 0:   // motor 0 drive
+    case 4: { // motor 1 drive
+        uint8_t m = (tick % 8 == 0) ? 0 : 1;
+        if (!motorIsRoboclaw(m)) break;
+        RoboclawChannel* c = _ch[m];
+        if (c->_mode == ChannelMode::COAST || c->_mode == ChannelMode::DUTY) {
+            txResult(_rc.setDuty(m, c->_outDuty));
+        } else {
+            txResult(_rc.setVelocity(m, c->_outQpps));
+        }
+        break;
+    }
+    case 2:   // motor 0 encoder
+    case 6: { // motor 1 encoder
+        uint8_t m = (tick % 8 == 2) ? 0 : 1;
+        if (!motorIsRoboclaw(m)) break;
+        RoboclawChannel* c = _ch[m];
+        int32_t counts = 0;
+        bool ok = _rc.readEncoder(m, counts);
+        txResult(ok);
+        if (ok) {
+            c->_counts = counts;
+            c->_posDeg = ((float)counts / c->countsPerDeg()) * c->signf();
+        }
+        break;
+    }
+    case 3:   // motor 0 speed
+    case 7: { // motor 1 speed
+        uint8_t m = (tick % 8 == 3) ? 0 : 1;
+        if (!motorIsRoboclaw(m)) break;
+        RoboclawChannel* c = _ch[m];
+        int32_t qpps = 0;
+        bool ok = _rc.readSpeed(m, qpps);
+        txResult(ok);
+        if (ok) c->_velDps = ((float)qpps / c->countsPerDeg()) * c->signf();
+        break;
+    }
+    case 1:   // status register, ~1.5 Hz
+        if (tick % 128 == 1) {
+            bool valid = false;
+            uint16_t st = _rc.readStatus(valid);
+            txResult(valid);
+            if (valid) handleStatus(st);
+        }
+        break;
+    case 5:   // battery, ~0.4 Hz
+        if (tick % 512 == 5) {
+            bool valid = false;
+            uint16_t mv = _rc.readMainBatteryMv(valid);
+            txResult(valid);
+            if (valid) { _batt = mv; _battValid = true; }
+        }
+        break;
+    }
+}
+
+uint32_t RoboclawChannel::errCount() {
+    return _rc.errorCount();
+}
+
+void RoboclawChannel::getVersion(char* buf, uint8_t len) {
+    strncpy(buf, _version, len - 1);
+    buf[len - 1] = '\0';
+}

@@ -24,6 +24,8 @@ private:
     static void cmdFault(int argc, char** argv);
     static void cmdCfg(int argc, char** argv);
     static void cmdEstop(int argc, char** argv);
+    static void cmdJog(int argc, char** argv);
+    static void cmdMot();
 
     static void buildFieldTable();
 };
