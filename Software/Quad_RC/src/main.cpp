@@ -1,25 +1,35 @@
 // =============================================================================
 //  main.cpp — Quad Motor Controller firmware (clean rewrite)
 //
-//  Phase 1: core services — settings NVM, fault register, E-stop driver,
-//  interactive console, and the core0<->core1 snapshot crossing.
+//  Phase 3: Roboclaw motor channels — velocity/position control through the
+//  MotorChannel seam, bus fault supervision, debounced endstops, console jog.
 //  Architecture: docs/software_architecture_plan.md
 //    core 0 (setup/loop)   — console, UI, comms
-//    core 1 (setup1/loop1) — fixed-rate control loop (input sampling for now;
-//                            state machine + motion arrive in Phases 2-3)
+//    core 1 (setup1/loop1) — 200 Hz control loop
 // =============================================================================
 #include <Arduino.h>
 #include "board/Board.h"
 #include "comms/Console.h"
+#include "drivers/Endstop.h"
 #include "drivers/EstopOutput.h"
+#include "motion/MotorChannel.h"
+#include "motion/RoboclawChannel.h"
 #include "system/Faults.h"
+#include "system/JogBus.h"
 #include "system/Settings.h"
 #include "system/SharedState.h"
 #include "system/StateMachine.h"
 #include "system/States.h"
 
 static constexpr const char* kFirmwareName    = "Quad Motor Controller";
-static constexpr const char* kFirmwareVersion = "2.0.0-phase2";
+static constexpr const char* kFirmwareVersion = "2.0.0-phase3";
+
+// Channel objects live statically; g_motor[] holds whichever backend the NVM
+// personality selects (nullptr = not yet supported, e.g. BTS until Phase 5).
+static RoboclawChannel g_rcChannel0(0);
+static RoboclawChannel g_rcChannel1(1);
+static MotorChannel*   g_motor[Board::NUM_MOTORS] = {nullptr, nullptr};
+static Endstop         g_endstop[Board::NUM_MOTORS];
 
 // =============================================================================
 //  Core 0 — console / UI / comms
@@ -30,11 +40,9 @@ void setup() {
     pinMode(Board::RS485_DE, OUTPUT);
     digitalWrite(Board::RS485_DE, LOW);
     pinMode(Board::STATUS_LED, OUTPUT);
-    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-        pinMode(Board::ENDSTOP[m], INPUT_PULLUP);
-    }
 
     SharedState::begin();
+    JogBus::begin();
     Settings::begin();
     Serial.begin(115200);
     Console::begin(kFirmwareName, kFirmwareVersion);
@@ -50,14 +58,56 @@ void loop() {
 //  Core 1 — control loop, fixed rate
 // =============================================================================
 void setup1() {
-    // Hardware channels are constructed here from Phase 3 on.
+    // Construct the board personality from NVM (plan D1/D2).
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        g_endstop[m].begin(Board::ENDSTOP[m]);
+        if (Settings::d.motor[m].motorType == (uint8_t)MotorType::ROBOCLAW) {
+            g_motor[m] = (m == 0) ? (MotorChannel*)&g_rcChannel0
+                                  : (MotorChannel*)&g_rcChannel1;
+            g_motor[m]->begin();
+        }
+        // BTS7960 backend arrives in Phase 5; until then that motor is absent.
+    }
+    RoboclawChannel::beginBus();
     StateMachine::begin();
+}
+
+static void applyStateToChannels(SysState state, float dt) {
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        MotorChannel* ch = g_motor[m];
+        if (!ch) continue;
+
+        switch (state) {
+        case SysState::MANUAL_LOCAL_OP: {
+            JogRequest jr = JogBus::get(m);
+            switch (jr.kind) {
+                case JogKind::VELOCITY: ch->setVelocity(jr.value); break;
+                case JogKind::POSITION: ch->setPosition(jr.value); break;
+                case JogKind::DUTY:     ch->setDutyPct(jr.value);  break;
+                default:                ch->stop();                break;
+            }
+            break;
+        }
+        case SysState::HOME:               // Phase 4 sequencer drives here
+        case SysState::ONLINE_REMOTE_OP:   // Phase 6 animation drives here
+        case SysState::OFFLINE_LOCAL_OP:
+            ch->stop();
+            break;
+        case SysState::BOOT:
+        case SysState::FAULT:
+        default:
+            ch->coast();
+            break;
+        }
+        ch->update(dt);
+    }
 }
 
 void loop1() {
     static uint32_t nextTickUs = 0;
     static uint32_t tick = 0;
     static uint32_t loopMaxUs = 0;
+    static SysState prevState = SysState::BOOT;
 
     // Fixed-rate scheduler: run one tick every CONTROL_PERIOD_MS.
     uint32_t nowUs = micros();
@@ -73,20 +123,47 @@ void loop1() {
         }
     }
     tick++;
+    const float dt = Board::CONTROL_PERIOD_MS / 1000.0f;
 
     // --- tick body ----------------------------------------------------------
-    StateMachine::update(millis());
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) g_endstop[m].update();
 
+    StateMachine::update(millis());
+    SysState state = StateMachine::state();
+    if (state != SysState::MANUAL_LOCAL_OP && prevState == SysState::MANUAL_LOCAL_OP) {
+        JogBus::clearAll();   // stale jogs must not fire on re-entry
+    }
+    prevState = state;
+
+    applyStateToChannels(state, dt);
+    RoboclawChannel::serviceBus(tick);
+
+    // --- publish ------------------------------------------------------------
     Snapshot s = {};
     s.tick          = tick;
-    s.state         = StateMachine::state();
+    s.state         = state;
     s.faultsActive  = Faults::active();
     s.faultsLatched = Faults::latched();
     s.estopHalted   = EstopOutput::halted();
     s.linkOnline    = StateMachine::linkOnline();
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-        s.endstopTripped[m] = (digitalRead(Board::ENDSTOP[m]) == LOW);
+        s.endstopTripped[m] = g_endstop[m].tripped();
+        MotorChannel* ch = g_motor[m];
+        if (!ch) continue;
+        MotorSnap& msn = s.motor[m];
+        msn.configuredRoboclaw = true;
+        msn.mode      = (uint8_t)ch->mode();
+        msn.posDeg    = ch->positionDeg();
+        msn.velDps    = ch->velocityDps();
+        msn.target    = ch->target();
+        RoboclawChannel* rcc = (m == 0) ? &g_rcChannel0 : &g_rcChannel1;
+        msn.encCounts = rcc->encCounts();
+        msn.cmdQpps   = rcc->cmdQpps();
     }
+    s.rcBusOnline = RoboclawChannel::busOnline();
+    s.rcStatusReg = RoboclawChannel::statusReg(s.rcStatusValid);
+    s.rcBattMv    = RoboclawChannel::battMv(s.rcBattValid);
+    s.rcErrCount  = RoboclawChannel::errCount();
 
     uint32_t bodyUs = micros() - nowUs;
     if (bodyUs > loopMaxUs) loopMaxUs = bodyUs;

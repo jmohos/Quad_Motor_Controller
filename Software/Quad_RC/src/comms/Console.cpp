@@ -7,6 +7,9 @@
 #include "../system/Settings.h"
 #include "../system/SharedState.h"
 #include "../system/StateMachine.h"
+#include "../system/JogBus.h"
+#include "../motion/MotorChannel.h"
+#include "../motion/RoboclawChannel.h"
 
 // ---------------------------------------------------------------------------
 // Settings field table - every NVM value editable as "cfg set <key> <value>".
@@ -194,6 +197,8 @@ void Console::handleLine(char* line) {
     else if (strcasecmp(argv[0], "fault")  == 0) cmdFault(argc, argv);
     else if (strcasecmp(argv[0], "cfg")    == 0) cmdCfg(argc, argv);
     else if (strcasecmp(argv[0], "estop")  == 0) cmdEstop(argc, argv);
+    else if (strcasecmp(argv[0], "jog")    == 0) cmdJog(argc, argv);
+    else if (strcasecmp(argv[0], "mot")    == 0) cmdMot();
     else if (strcasecmp(argv[0], "manual") == 0) {
         if      (argc >= 2 && strcasecmp(argv[1], "on")  == 0) { StateMachine::requestManual(true);  Serial.println("manual mode requested"); }
         else if (argc >= 2 && strcasecmp(argv[1], "off") == 0) { StateMachine::requestManual(false); Serial.println("manual mode released"); }
@@ -219,6 +224,9 @@ void Console::cmdHelp() {
     Serial.println("cfg load                  reload last saved settings");
     Serial.println("cfg defaults              factory defaults (RAM only)");
     Serial.println("manual on|off             enter/exit MANUAL_LOCAL_OP");
+    Serial.println("jog m1|m2 vel|pos|duty <v>  jog a motor (MANUAL state only)");
+    Serial.println("jog stop                  stop all jogs");
+    Serial.println("mot                       motor channel + Roboclaw bus detail");
     Serial.println("sim link on|off           simulate AnimCom master (until Phase 6)");
     Serial.println("estop                     show E-stop line (state machine owns it)");
     Serial.println("ver | reboot");
@@ -318,6 +326,67 @@ void Console::cmdCfg(int argc, char** argv) {
         return;
     }
     Serial.println("usage: cfg show|set|save|load|defaults");
+}
+
+void Console::cmdJog(int argc, char** argv) {
+    // jog m1|m2 vel <dps> | pos <deg> | duty <pct> | stop     jog stop
+    if (argc >= 2 && strcasecmp(argv[1], "stop") == 0) {
+        JogBus::clearAll();
+        Serial.println("all jogs stopped");
+        return;
+    }
+    if (argc < 3) {
+        Serial.println("usage: jog m1|m2 vel <dps> | pos <deg> | duty <pct> | stop");
+        Serial.println("       jog stop            (stop all)");
+        return;
+    }
+    uint8_t m;
+    if      (strcasecmp(argv[1], "m1") == 0) m = 0;
+    else if (strcasecmp(argv[1], "m2") == 0) m = 1;
+    else { Serial.println("motor must be m1 or m2"); return; }
+
+    if (strcasecmp(argv[2], "stop") == 0) {
+        JogBus::set(m, JogKind::NONE, 0.0f);
+        Serial.printf("m%u jog stopped\r\n", m + 1);
+        return;
+    }
+    if (argc < 4) { Serial.println("missing value"); return; }
+    float v = strtof(argv[3], nullptr);
+
+    JogKind kind;
+    if      (strcasecmp(argv[2], "vel")  == 0) kind = JogKind::VELOCITY;
+    else if (strcasecmp(argv[2], "pos")  == 0) kind = JogKind::POSITION;
+    else if (strcasecmp(argv[2], "duty") == 0) kind = JogKind::DUTY;
+    else { Serial.println("kind must be vel, pos, duty, or stop"); return; }
+
+    JogBus::set(m, kind, v);
+    Serial.printf("m%u jog %s %.2f\r\n", m + 1, argv[2], v);
+    if (StateMachine::state() != SysState::MANUAL_LOCAL_OP) {
+        Serial.println("note: jogs only act in MANUAL - type 'manual on'");
+    }
+}
+
+void Console::cmdMot() {
+    static const char* kModeNames[] = {"STOP", "VEL", "POS", "DUTY", "COAST"};
+    Snapshot s = SharedState::read();
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        const MotorSnap& ms = s.motor[m];
+        if (!ms.configuredRoboclaw) {
+            Serial.printf("m%u: not a Roboclaw channel (cfg m%u.type)\r\n", m + 1, m + 1);
+            continue;
+        }
+        Serial.printf("m%u: %-5s target %8.2f | pos %8.2f deg | vel %7.2f dps | enc %ld | cmd %ld qpps\r\n",
+                      m + 1, kModeNames[ms.mode < 5 ? ms.mode : 4], ms.target,
+                      ms.posDeg, ms.velDps, (long)ms.encCounts, (long)ms.cmdQpps);
+    }
+    char ver[48];
+    RoboclawChannel::getVersion(ver, sizeof(ver));
+    Serial.printf("bus: %s | fw '%s' | tx errs %lu",
+                  s.rcBusOnline ? "online" : "OFFLINE (backoff probe 2 Hz)",
+                  ver, (unsigned long)s.rcErrCount);
+    if (s.rcStatusValid) Serial.printf(" | status 0x%04x", s.rcStatusReg);
+    if (s.rcBattValid)   Serial.printf(" | batt %u.%02u V", s.rcBattMv / 1000, (s.rcBattMv % 1000) / 10);
+    Serial.println();
 }
 
 void Console::cmdEstop(int argc, char** argv) {
