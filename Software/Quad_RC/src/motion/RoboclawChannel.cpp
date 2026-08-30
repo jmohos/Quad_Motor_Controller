@@ -1,4 +1,5 @@
 #include "RoboclawChannel.h"
+#include "../drivers/EstopOutput.h"
 #include "../system/Faults.h"
 #include "../system/Settings.h"
 #include <string.h>
@@ -189,8 +190,14 @@ void RoboclawChannel::handleStatus(uint32_t status) {
     _status = status;
     _statusValid = true;
 
-    if (status & RoboClawDriver::STATUS_ESTOP) Faults::raise(FAULT_RC_ESTOP);
-    else                                       Faults::clear(FAULT_RC_ESTOP);
+    // The Roboclaw reporting E-stop is EXPECTED whenever our own output is
+    // holding the line at halt (BOOT, FAULT, stop) - treating that as a fault
+    // deadlocks: FAULT holds the line low, which keeps the bit set, which
+    // blocks ack. Fault only when we released the line and the Roboclaw
+    // still reports E-stop (broken wire, latching config, external source).
+    bool estop = (status & RoboClawDriver::STATUS_ESTOP) != 0;
+    if (estop && !EstopOutput::halted()) Faults::raise(FAULT_RC_ESTOP);
+    else                                 Faults::clear(FAULT_RC_ESTOP);
 
     if (status & kStatusErrMask) Faults::raise(FAULT_RC_STATUS);
     else                         Faults::clear(FAULT_RC_STATUS);
