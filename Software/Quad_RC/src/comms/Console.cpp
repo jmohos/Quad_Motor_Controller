@@ -283,8 +283,40 @@ void Console::cmdFaults() {
     }
     if ((active | latched) & (1u << FAULT_RC_STATUS)) {
         Snapshot s = SharedState::read();
-        Serial.printf("     RCLAW STATUS register at fault: 0x%08lx (unit status bits, manual p.36)\r\n",
+        Serial.printf("     RCLAW STATUS register at fault: 0x%08lx =",
                       (unsigned long)s.rcLastErrStatus);
+        static const struct { uint32_t m; const char* n; } kBits[] = {
+            {RoboClawDriver::STATUS_ESTOP,           "estop"},
+            {RoboClawDriver::STATUS_TEMP_ERR,        "temp-err"},
+            {RoboClawDriver::STATUS_TEMP2_ERR,       "temp2-err"},
+            {RoboClawDriver::STATUS_LBATT_HIGH,      "logic-batt-high"},
+            {RoboClawDriver::STATUS_LBATT_LOW,       "logic-batt-low"},
+            {RoboClawDriver::STATUS_M1_FAULT,        "M1-driver-fault"},
+            {RoboClawDriver::STATUS_M2_FAULT,        "M2-driver-fault"},
+            {RoboClawDriver::STATUS_M1_SPEED_ERR,    "M1-speed-err"},
+            {RoboClawDriver::STATUS_M2_SPEED_ERR,    "M2-speed-err"},
+            {RoboClawDriver::STATUS_M1_POS_ERR,      "M1-pos-err"},
+            {RoboClawDriver::STATUS_M2_POS_ERR,      "M2-pos-err"},
+            {RoboClawDriver::STATUS_M1_CURRENT_ERR,  "M1-current-err"},
+            {RoboClawDriver::STATUS_M2_CURRENT_ERR,  "M2-current-err"},
+            {RoboClawDriver::STATUS_M1_OVERCUR_WARN, "M1-overcur-warn"},
+            {RoboClawDriver::STATUS_M2_OVERCUR_WARN, "M2-overcur-warn"},
+            {RoboClawDriver::STATUS_MBATT_HIGH_WARN, "main-batt-high-warn"},
+            {RoboClawDriver::STATUS_MBATT_LOW_WARN,  "main-batt-low-warn"},
+            {RoboClawDriver::STATUS_TEMP_WARN,       "temp-warn"},
+            {RoboClawDriver::STATUS_TEMP2_WARN,      "temp2-warn"},
+            {RoboClawDriver::STATUS_S4_LIMIT,        "S4-limit"},
+            {RoboClawDriver::STATUS_S5_LIMIT,        "S5-limit"},
+            {RoboClawDriver::STATUS_M1_IDLE,         "M1-idle"},
+            {RoboClawDriver::STATUS_M2_IDLE,         "M2-idle"},
+            {RoboClawDriver::STATUS_RESET_WARN,      "reset"},
+            {RoboClawDriver::STATUS_M1_REGEN_WARN,   "M1-regen-warn"},
+            {RoboClawDriver::STATUS_M2_REGEN_WARN,   "M2-regen-warn"},
+        };
+        for (auto& b : kBits) {
+            if (s.rcLastErrStatus & b.m) Serial.printf(" %s", b.n);
+        }
+        Serial.println();
     }
 }
 
