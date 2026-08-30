@@ -1,6 +1,7 @@
 #include "StateMachine.h"
 #include "../board/Board.h"
 #include "../drivers/EstopOutput.h"
+#include "../motion/Homing.h"
 #include "Faults.h"
 #include "Settings.h"
 
@@ -8,11 +9,11 @@ volatile SysState StateMachine::_state = SysState::BOOT;
 uint32_t          StateMachine::_stateEnteredMs = 0;
 volatile bool     StateMachine::_manualReq  = false;
 volatile bool     StateMachine::_ackReq     = false;
+volatile bool     StateMachine::_homeReq    = false;
 volatile bool     StateMachine::_linkOnline = false;
-uint8_t           StateMachine::_homePending = 0;
+bool              StateMachine::_homeAll    = false;
 
-static constexpr uint32_t kBootDwellMs     = 500;    // let bring-up faults surface
-static constexpr uint32_t kHomeStubDwellMs = 1500;   // placeholder until Phase 4
+static constexpr uint32_t kBootDwellMs = 500;    // let bring-up faults surface
 
 void StateMachine::begin() {
     enter(SysState::BOOT, millis());
@@ -24,6 +25,16 @@ bool StateMachine::requestFaultAck() {
     return true;
 }
 
+bool StateMachine::requestHome() {
+    SysState s = _state;
+    if (s != SysState::ONLINE_REMOTE_OP && s != SysState::OFFLINE_LOCAL_OP &&
+        s != SysState::MANUAL_LOCAL_OP) {
+        return false;   // only from a healthy operating state
+    }
+    _homeReq = true;
+    return true;
+}
+
 SysState StateMachine::opState() {
     return _linkOnline ? SysState::ONLINE_REMOTE_OP : SysState::OFFLINE_LOCAL_OP;
 }
@@ -32,6 +43,10 @@ void StateMachine::enter(SysState s, uint32_t nowMs) {
     _state = s;
     _stateEnteredMs = nowMs;
     if (s == SysState::FAULT) _manualReq = false;   // ack lands in BOOT, not MANUAL
+    if (s == SysState::HOME) {
+        Homing::start(_homeAll);
+        _homeAll = false;
+    }
 }
 
 void StateMachine::update(uint32_t nowMs) {
@@ -44,39 +59,40 @@ void StateMachine::update(uint32_t nowMs) {
 
     case SysState::BOOT:
         if (nowMs - _stateEnteredMs >= kBootDwellMs) {
-            _homePending = 0;
+            bool anyHome = false;
             for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
                 const MotorSettings& ms = Settings::d.motor[m];
                 if (ms.homeOnStart &&
                     ms.endstopType == (uint8_t)EndstopType::LIMIT_SWITCH) {
-                    _homePending |= (1u << m);
+                    anyHome = true;
                 }
             }
-            enter(_homePending ? SysState::HOME : opState(), nowMs);
+            enter(anyHome ? SysState::HOME : opState(), nowMs);
         }
         break;
 
     case SysState::HOME:
-        // Phase 2 stub: dwell, then declare homed. The Phase 4 sequencer
-        // drives motors here and raises HOME_TIMEOUT/HOME_DIST faults.
-        if (nowMs - _stateEnteredMs >= kHomeStubDwellMs) {
-            _homePending = 0;
-            enter(opState(), nowMs);
-        }
+        // Homing::update() drives the motors (called from the control loop);
+        // leave when every sequencer has finished. Failures raise critical
+        // faults, which the preemption check above turns into FAULT.
+        if (Homing::allDone()) enter(opState(), nowMs);
         break;
 
     case SysState::ONLINE_REMOTE_OP:
-        if      (_manualReq)   enter(SysState::MANUAL_LOCAL_OP, nowMs);
+        if      (_homeReq)     { _homeReq = false; _homeAll = true; enter(SysState::HOME, nowMs); }
+        else if (_manualReq)   enter(SysState::MANUAL_LOCAL_OP, nowMs);
         else if (!_linkOnline) enter(SysState::OFFLINE_LOCAL_OP, nowMs);
         break;
 
     case SysState::OFFLINE_LOCAL_OP:
-        if      (_manualReq)  enter(SysState::MANUAL_LOCAL_OP, nowMs);
+        if      (_homeReq)    { _homeReq = false; _homeAll = true; enter(SysState::HOME, nowMs); }
+        else if (_manualReq)  enter(SysState::MANUAL_LOCAL_OP, nowMs);
         else if (_linkOnline) enter(SysState::ONLINE_REMOTE_OP, nowMs);
         break;
 
     case SysState::MANUAL_LOCAL_OP:
-        if (!_manualReq) enter(opState(), nowMs);
+        if (_homeReq) { _homeReq = false; _homeAll = true; _manualReq = false; enter(SysState::HOME, nowMs); }
+        else if (!_manualReq) enter(opState(), nowMs);
         break;
 
     case SysState::FAULT:

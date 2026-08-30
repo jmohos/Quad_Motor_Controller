@@ -12,6 +12,7 @@
 #include "comms/Console.h"
 #include "drivers/Endstop.h"
 #include "drivers/EstopOutput.h"
+#include "motion/Homing.h"
 #include "motion/MotorChannel.h"
 #include "motion/RoboclawChannel.h"
 #include "system/Faults.h"
@@ -22,7 +23,7 @@
 #include "system/States.h"
 
 static constexpr const char* kFirmwareName    = "Quad Motor Controller";
-static constexpr const char* kFirmwareVersion = "2.0.0-phase3";
+static constexpr const char* kFirmwareVersion = "2.0.0-phase4";
 
 // Channel objects live statically; g_motor[] holds whichever backend the NVM
 // personality selects (nullptr = not yet supported, e.g. BTS until Phase 5).
@@ -79,6 +80,7 @@ void setup1() {
         // BTS7960 backend arrives in Phase 5; until then that motor is absent.
     }
     RoboclawChannel::beginBus();
+    Homing::init(g_motor, g_endstop);
     StateMachine::begin();
 }
 
@@ -106,10 +108,19 @@ static void applyStateToChannels(SysState state, float dt) {
             }
             break;
         }
-        case SysState::HOME:               // Phase 4 sequencer drives here
+        case SysState::HOME:
+            // Homing::update() commands the motors it is sequencing.
+            if (!Homing::driving(m)) applyIdle(ch, m);
+            break;
         case SysState::ONLINE_REMOTE_OP:   // Phase 6 animation drives here
         case SysState::OFFLINE_LOCAL_OP:
             applyIdle(ch, m);
+            // A pressed endstop during normal operation means the mechanism
+            // ran past its homed range - stop the show.
+            if (Settings::d.motor[m].endstopType == (uint8_t)EndstopType::LIMIT_SWITCH &&
+                g_endstop[m].tripped()) {
+                Faults::raise((FaultBit)(FAULT_ENDSTOP_HIT_M1 + m));
+            }
             break;
         case SysState::BOOT:
         case SysState::FAULT:
@@ -153,6 +164,7 @@ void loop1() {
     }
     prevState = state;
 
+    if (state == SysState::HOME) Homing::update(dt);
     applyStateToChannels(state, dt);
     RoboclawChannel::serviceBus(tick);
 
@@ -166,6 +178,8 @@ void loop1() {
     s.linkOnline    = StateMachine::linkOnline();
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         s.endstopTripped[m] = g_endstop[m].tripped();
+        s.homePhase[m] = (uint8_t)Homing::phase(m);
+        s.homed[m]     = Homing::homed(m);
         MotorChannel* ch = g_motor[m];
         if (!ch) continue;
         MotorSnap& msn = s.motor[m];

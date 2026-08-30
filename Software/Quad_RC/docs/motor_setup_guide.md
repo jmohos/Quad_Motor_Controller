@@ -124,6 +124,8 @@ cfg set m1.idle coast        coast = fully free when not commanded (default)
 cfg set m1.travelmin 0       position-command clamp, output-shaft degrees
 cfg set m1.travelmax 355
 cfg set m1.traversevel 90    default speed for position moves, deg/s
+cfg set m1.accel 200         accel/decel ramp for all velocity commands, deg/s^2
+cfg set m1.maxvel 360        absolute speed clamp, deg/s - set at/below free-run
 cfg set m1.jog vel           manual-screen knob mode: duty | vel | pos
 ```
 
@@ -202,6 +204,10 @@ cfg set m1.velki 0.26935
 cfg set m1.velkd 0
 cfg set m1.velmaxqpps 8600
 
+# Motion shaping (free-run top speed is ~90 deg/s at 8600 QPPS)
+cfg set m1.accel 150            # deg/s^2 ramp
+cfg set m1.maxvel 85            # clamp just under free-run
+
 # Homing / travel
 cfg set m1.endstop switch
 cfg set m1.homeonstart on
@@ -237,6 +243,8 @@ homespeed 30 deg/s = ~2867 QPPS at the Roboclaw.
 | `mN.poskp/ki/kd` | float | Pico position outer-loop PID |
 | `mN.travelmin/max` | deg | position-command clamp |
 | `mN.traversevel` | deg/s | default position-move speed |
+| `mN.accel` | deg/s² | accel/decel ramp on all velocity commands |
+| `mN.maxvel` | deg/s | absolute speed clamp |
 | `mN.jog` | duty, vel, pos | manual-mode knob behavior |
 | `mN.homeonstart` | off, on | home during startup (Phase 4) |
 | `mN.homedir` | cw, ccw | homing seek direction |
