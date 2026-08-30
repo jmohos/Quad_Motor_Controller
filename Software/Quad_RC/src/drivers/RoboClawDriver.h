@@ -39,22 +39,33 @@ public:
                         uint32_t maxQPPS);
 
     // Diagnostics
-    uint16_t readStatus(bool& valid);
+    uint32_t readStatus(bool& valid);   // cmd 90: 32-bit unit status (fw 4.x)
     uint16_t readMainBatteryMv(bool& valid);
     bool     readVersion(char* buf, uint8_t bufLen);
     uint32_t errorCount() const { return _errCount; }
 
-    // Status register bits (BasicMicro user manual)
-    static constexpr uint16_t STATUS_M1_OVERCUR  = 0x0001;
-    static constexpr uint16_t STATUS_M2_OVERCUR  = 0x0002;
-    static constexpr uint16_t STATUS_ESTOP       = 0x0004;
-    static constexpr uint16_t STATUS_TEMP_ERR    = 0x0008;
-    static constexpr uint16_t STATUS_TEMP_WARN   = 0x0010;
-    static constexpr uint16_t STATUS_MBATT_HIGH  = 0x0040;
-    static constexpr uint16_t STATUS_LBATT_HIGH  = 0x0080;
-    static constexpr uint16_t STATUS_LBATT_LOW   = 0x0100;
-    static constexpr uint16_t STATUS_M1_FAULT    = 0x0200;
-    static constexpr uint16_t STATUS_M2_FAULT    = 0x0400;
+    // Unit status bits, 32-bit response (firmware 4.x - the legacy 16-bit
+    // decode mis-framed the reply and failed CRC on every status poll).
+    static constexpr uint32_t STATUS_ESTOP           = 0x000001;
+    static constexpr uint32_t STATUS_TEMP_ERR        = 0x000002;
+    static constexpr uint32_t STATUS_TEMP2_ERR       = 0x000004;
+    static constexpr uint32_t STATUS_MBATT_HIGH      = 0x000008;
+    static constexpr uint32_t STATUS_LBATT_HIGH      = 0x000010;
+    static constexpr uint32_t STATUS_LBATT_LOW       = 0x000020;
+    static constexpr uint32_t STATUS_M1_FAULT        = 0x000040;
+    static constexpr uint32_t STATUS_M2_FAULT        = 0x000080;
+    static constexpr uint32_t STATUS_M1_SPEED_ERR    = 0x000100;
+    static constexpr uint32_t STATUS_M2_SPEED_ERR    = 0x000200;
+    static constexpr uint32_t STATUS_M1_POS_ERR      = 0x000400;
+    static constexpr uint32_t STATUS_M2_POS_ERR      = 0x000800;
+    static constexpr uint32_t STATUS_M1_CURRENT_ERR  = 0x001000;
+    static constexpr uint32_t STATUS_M2_CURRENT_ERR  = 0x002000;
+    static constexpr uint32_t STATUS_M1_OVERCUR_WARN = 0x010000;
+    static constexpr uint32_t STATUS_M2_OVERCUR_WARN = 0x020000;
+    static constexpr uint32_t STATUS_MBATT_HIGH_WARN = 0x040000;
+    static constexpr uint32_t STATUS_MBATT_LOW_WARN  = 0x080000;
+    static constexpr uint32_t STATUS_TEMP_WARN       = 0x100000;
+    static constexpr uint32_t STATUS_TEMP2_WARN      = 0x200000;
 
 private:
     HardwareSerial* _uart = nullptr;

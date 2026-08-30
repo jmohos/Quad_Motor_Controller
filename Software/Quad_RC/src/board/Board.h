@@ -37,7 +37,7 @@ constexpr uint32_t ROBOCLAW_BAUD = 115200;  // Roboclaw must be provisioned to m
 constexpr uint8_t  ROBOCLAW_DEFAULT_ADDR = 0x80;
 // Reply timeout is deliberately shorter than the 5 ms control tick so one
 // failed transaction can't cascade into loop overruns.
-constexpr uint32_t ROBOCLAW_REPLY_TIMEOUT_MS = 3;
+constexpr uint32_t ROBOCLAW_REPLY_TIMEOUT_MS = 4;
 
 // --- Roboclaw E-stop output --------------------------------------------------
 //     LOW halts all Roboclaw motion (function must be enabled in Motion
