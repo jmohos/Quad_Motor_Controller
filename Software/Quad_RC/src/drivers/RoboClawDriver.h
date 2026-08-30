@@ -81,6 +81,7 @@ private:
     uint8_t  _addr = 0x80;
     uint32_t _errCount = 0;
     uint16_t _crc = 0;
+    uint32_t _txDeadlineUs = 0;   // reply deadline for the current transaction
 
     void _crcReset() { _crc = 0; }
     void _crcUpdate(uint8_t b);

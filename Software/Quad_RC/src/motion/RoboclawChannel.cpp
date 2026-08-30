@@ -20,7 +20,11 @@ uint16_t RoboclawChannel::_batt = 0;
 bool     RoboclawChannel::_battValid = false;
 char     RoboclawChannel::_version[48] = "";
 
-static constexpr uint8_t  kCommFailThreshold = 5;
+// ~0.3 s of continuous loss (one transaction per tick) before the show
+// stops: rides through motor-noise / USB-polling bursts, still faults fast
+// on a real cable pull. During a burst the Roboclaw simply continues its
+// last speed command, with the hardware limit and E-stop line still armed.
+static constexpr uint8_t  kCommFailThreshold = 50;
 static constexpr uint32_t kBackoffProbeTicks = 100;   // 0.5 s at 200 Hz
 static constexpr uint32_t kBootGraceMs       = 3000;  // Roboclaw power-up window
 
