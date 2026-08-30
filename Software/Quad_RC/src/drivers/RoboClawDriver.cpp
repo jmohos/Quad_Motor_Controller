@@ -20,11 +20,12 @@ void RoboClawDriver::_writeCrc() {
 }
 
 bool RoboClawDriver::_readBytes(uint8_t* buf, uint8_t n) {
-    // micros-based: a millis deadline of +3 can really mean +2.0 ms.
-    uint32_t deadline = micros() + Board::ROBOCLAW_REPLY_TIMEOUT_MS * 1000u;
+    // Deadline is per TRANSACTION (armed in _flush()), not per call: with a
+    // per-call deadline, a partially-answered multi-byte read could stall
+    // one control tick for (bytes x timeout) - observed as a 7.7 ms tick.
     for (uint8_t i = 0; i < n; i++) {
         while (!_uart->available()) {
-            if ((int32_t)(micros() - deadline) > 0) return false;
+            if ((int32_t)(micros() - _txDeadlineUs) > 0) return false;
         }
         buf[i] = (uint8_t)_uart->read();
     }
@@ -55,6 +56,8 @@ bool RoboClawDriver::_ack() {
 void RoboClawDriver::_flush() {
     // Drain whatever is stale right now; do not wait around for more.
     while (_uart->available()) _uart->read();
+    // Every transaction begins with _flush() - arm its reply deadline here.
+    _txDeadlineUs = micros() + Board::ROBOCLAW_REPLY_TIMEOUT_MS * 1000u;
 }
 
 void RoboClawDriver::begin(SerialUART& uart, uint8_t txPin, uint8_t rxPin,
@@ -242,6 +245,9 @@ uint16_t RoboClawDriver::readMainBatteryMv(bool& valid) {
 
 bool RoboClawDriver::readVersion(char* buf, uint8_t bufLen) {
     _flush();
+    // The version string alone takes ~2.5 ms at 115200 - give this one
+    // boot-time transaction double budget.
+    _txDeadlineUs += Board::ROBOCLAW_REPLY_TIMEOUT_MS * 1000u;
     _crcReset();
     _writeByte(_addr);
     _writeByte(CMD_GET_VER);
