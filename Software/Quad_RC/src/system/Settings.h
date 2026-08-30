@@ -33,8 +33,13 @@ struct MotorSettings {
     float    homeTimeoutS;         // abort homing after this long
     float    homeDistanceLimitDeg; // abort homing after this much travel
 
-    int32_t  countsPerRev;         // encoder counts per MOTOR shaft rev (x4 edges)
-    float    gearRatio;            // motor-to-output reduction (20.0 = 20:1)
+    // Rotation calibration. Counts per OUTPUT-shaft rev = countsPerRev x gearRatio.
+    //   countsPerRev: encoder counts per MOTOR shaft rev = encoder PPR x 4 edges
+    //   gearRatio:    motor revs per output-shaft rev; 1.0 if encoder is on the output
+    // Example - wheelchair motor, 400 PPR encoder, 21.5:1 gearbox:
+    //   countsPerRev = 1600, gearRatio = 21.5 -> 34400 counts/output rev
+    int32_t  countsPerRev;
+    float    gearRatio;
 
     float    velKp, velKi, velKd;  // Roboclaw: pushed to its EEPROM; BTS: on-Pico
     uint32_t velMaxQpps;           // free-run speed, scales Roboclaw PID output
