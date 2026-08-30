@@ -18,7 +18,7 @@ Decisions locked in up front (each traceable to the design notes or schematic):
 | D4 | **AnimCom master silence is *not* a fault** — it transitions ONLINE_REMOTE_OP → OFFLINE_LOCAL_OP where the station animation runs at its default speed; the station rejoins when frames return. | Explicit requirement in design notes (fallback for cut cable / dead controller). |
 | D5 | **Core split stays**: core 0 runs comms + UI + console; core 1 runs the fixed-rate control loop (motion, homing, fault sampling). Shared state crosses cores through one guarded snapshot struct, not scattered `volatile` globals. | Same split the old code used, but with a defined ownership boundary. |
 | D6 | **Existing AnimCom wire protocol is kept as-is** (`AnimComProtocol.h`: 0x55AA framing, CRC-16/CCITT, CONTROL_STATE / TRIGGER_EFFECT / MANUAL_* messages). | It works, the animation controller already speaks it, and the notes only ask for future status reporting — the frame format already has the fields to add that later. |
-| D7 | **`RoboClawDriver` (packet-serial implementation) is ported, not rewritten.** It is a clean, self-contained driver already. Additions: read error status, and the commands needed to confirm S3/S4 limit behavior. | Don't churn working protocol code. |
+| D7 | **`RoboClawDriver` (packet-serial implementation) is ported, not rewritten.** It is a clean, self-contained driver already. Additions: read error status, and the commands needed to confirm S4/S5 limit behavior. | Don't churn working protocol code. |
 
 ---
 
@@ -221,7 +221,7 @@ Phases 3–4 make the system useful on the primary (Roboclaw) hardware early; BT
 
 ## 7. Risks / open items
 
-- **Roboclaw S3/S4 + E-stop must be configured in Motion Studio** per unit (limit inputs active-low, E-stop enabled). Add a "Roboclaw provisioning" checklist to the README in Phase 3 — firmware can read back status but cannot set S-pin modes over packet serial on all firmware versions.
+- **Roboclaw S-pins must be configured in Motion Studio** per unit (S3 = E-stop enabled, S4/S5 = M1/M2 limit inputs active-low). Add a "Roboclaw provisioning" checklist to the README in Phase 3 — firmware can read back status but cannot set S-pin modes over packet serial on all firmware versions.
 - **GPIO28 E-stop polarity at reset**: pin floats until firmware drives it; schematic shows the Roboclaw side arrangement — verify a pull keeps the Roboclaw halted while the Pico boots (bench check in Phase 1; if it floats high, add the pull in the next board spin and boot-drive it LOW first thing in `main`).
 - **AS5600 velocity quality** at 200 Hz over I2C (two buses help). If noisy, drop the BTS velocity loop to 100 Hz with filtering — decided in Phase 5, doesn't affect the architecture.
 - **Homing units**: design notes allow deg/s *or* RPM for home speed; schema stores deg/s only, console accepts `rpm` suffix and converts. Flagged so it's a deliberate choice, not an oversight.
