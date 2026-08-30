@@ -235,7 +235,9 @@ uint16_t RoboClawDriver::readMainBatteryMv(bool& valid) {
     raw |= b;
     if (!_checkCrc())     { _errCount++; return 0; }
     valid = true;
-    return raw * 10;   // reported in 10 mV units
+    // Manual p.72 (cmd 24): value is in TENTHS of a volt (117 = 11.7 V).
+    // The legacy driver's x10 ("10 mV units") read a tenth of the truth.
+    return raw * 100;  // -> millivolts
 }
 
 bool RoboClawDriver::readVersion(char* buf, uint8_t bufLen) {
