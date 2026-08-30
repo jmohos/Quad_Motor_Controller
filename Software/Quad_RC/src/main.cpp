@@ -31,6 +31,10 @@ static RoboclawChannel g_rcChannel1(1);
 static MotorChannel*   g_motor[Board::NUM_MOTORS] = {nullptr, nullptr};
 static Endstop         g_endstop[Board::NUM_MOTORS];
 
+// setup() and setup1() run CONCURRENTLY on this core. Core 1 must not touch
+// Settings or the mutexes until core 0 has initialized them.
+static volatile bool g_core0Ready = false;
+
 // =============================================================================
 //  Core 0 — console / UI / comms
 // =============================================================================
@@ -46,6 +50,8 @@ void setup() {
     Settings::begin();
     Serial.begin(115200);
     Console::begin(kFirmwareName, kFirmwareVersion);
+
+    g_core0Ready = true;   // release core 1
 }
 
 void loop() {
@@ -58,6 +64,10 @@ void loop() {
 //  Core 1 — control loop, fixed rate
 // =============================================================================
 void setup1() {
+    // Wait for core 0: Settings loaded, mutexes initialized. Without this,
+    // beginBus() reads a zeroed rcAddr and every packet goes to address 0x00.
+    while (!g_core0Ready) delay(1);
+
     // Construct the board personality from NVM (plan D1/D2).
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         g_endstop[m].begin(Board::ENDSTOP[m]);
