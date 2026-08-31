@@ -424,24 +424,34 @@ void Console::cmdJog(int argc, char** argv) {
 void Console::cmdMot() {
     static const char* kModeNames[] = {"STOP", "VEL", "POS", "DUTY", "COAST"};
     Snapshot s = SharedState::read();
+    bool anyRoboclaw = false;
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         const MotorSnap& ms = s.motor[m];
-        if (!ms.configuredRoboclaw) {
-            Serial.printf("m%u: not a Roboclaw channel (cfg m%u.type)\r\n", m + 1, m + 1);
-            continue;
+        const char* mode = kModeNames[ms.mode < 5 ? ms.mode : 4];
+        if (ms.backend == BACKEND_ROBOCLAW) {
+            anyRoboclaw = true;
+            Serial.printf("m%u: RC  %-5s target %8.2f | pos %8.2f deg | vel %7.2f dps | enc %ld | cmd %ld qpps\r\n",
+                          m + 1, mode, ms.target, ms.posDeg, ms.velDps,
+                          (long)ms.encCounts, (long)ms.cmdQpps);
+        } else if (ms.backend == BACKEND_BTS7960) {
+            Serial.printf("m%u: BTS %-5s target %8.2f | pos %8.2f deg | vel %7.2f dps | enc %ld | duty %6.1f%% | enc %s\r\n",
+                          m + 1, mode, ms.target, ms.posDeg, ms.velDps,
+                          (long)ms.encCounts, ms.outDutyPct,
+                          ms.encHealthy ? "ok" : "FAULT");
+        } else {
+            Serial.printf("m%u: unconfigured (cfg set m%u.type)\r\n", m + 1, m + 1);
         }
-        Serial.printf("m%u: %-5s target %8.2f | pos %8.2f deg | vel %7.2f dps | enc %ld | cmd %ld qpps\r\n",
-                      m + 1, kModeNames[ms.mode < 5 ? ms.mode : 4], ms.target,
-                      ms.posDeg, ms.velDps, (long)ms.encCounts, (long)ms.cmdQpps);
     }
-    char ver[48];
-    RoboclawChannel::getVersion(ver, sizeof(ver));
-    Serial.printf("bus: %s | fw '%s' | tx errs %lu",
-                  s.rcBusOnline ? "online" : "OFFLINE (backoff probe 2 Hz)",
-                  ver, (unsigned long)s.rcErrCount);
-    if (s.rcStatusValid) Serial.printf(" | status 0x%08lx", (unsigned long)s.rcStatusReg);
-    if (s.rcBattValid)   Serial.printf(" | batt %u.%02u V", s.rcBattMv / 1000, (s.rcBattMv % 1000) / 10);
-    Serial.println();
+    if (anyRoboclaw) {
+        char ver[48];
+        RoboclawChannel::getVersion(ver, sizeof(ver));
+        Serial.printf("bus: %s | fw '%s' | tx errs %lu",
+                      s.rcBusOnline ? "online" : "OFFLINE (backoff probe 2 Hz)",
+                      ver, (unsigned long)s.rcErrCount);
+        if (s.rcStatusValid) Serial.printf(" | status 0x%08lx", (unsigned long)s.rcStatusReg);
+        if (s.rcBattValid)   Serial.printf(" | batt %u.%02u V", s.rcBattMv / 1000, (s.rcBattMv % 1000) / 10);
+        Serial.println();
+    }
 }
 
 void Console::cmdEstop(int argc, char** argv) {

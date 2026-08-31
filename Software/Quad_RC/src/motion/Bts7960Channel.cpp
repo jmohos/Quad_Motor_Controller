@@ -1,0 +1,178 @@
+#include "Bts7960Channel.h"
+#include "../board/Board.h"
+#include "../system/Faults.h"
+#include "../system/Settings.h"
+
+// Consecutive I2C/magnet failures before the encoder is declared faulty -
+// same noise-tolerance reasoning as the Roboclaw bus supervision.
+static constexpr uint8_t kEncFailThreshold = 20;   // 0.1 s at 200 Hz
+
+// Measured velocity low-pass. One AS5600 count at 200 Hz is a coarse
+// quantum, so differentiating raw position is noisy; this smooths it
+// without adding meaningful lag at show speeds.
+static constexpr float kVelFilterAlpha = 0.15f;
+
+bool Bts7960Channel::hasEncoder() const {
+    return Settings::d.motor[_m].encoderType == (uint8_t)EncoderType::AS5600;
+}
+
+float Bts7960Channel::countsPerDeg() const {
+    const MotorSettings& ms = Settings::d.motor[_m];
+    float cpd = ((float)ms.countsPerRev * ms.gearRatio) / 360.0f;
+    return (cpd != 0.0f) ? cpd : 1.0f;
+}
+
+float Bts7960Channel::signf() const {
+    return Settings::d.motor[_m].invert ? -1.0f : 1.0f;
+}
+
+bool Bts7960Channel::begin() {
+    const MotorSettings& ms = Settings::d.motor[_m];
+
+    _drv.begin(Board::BTS_PWM_FWD[_m], Board::BTS_PWM_REV[_m]);
+    _drv.setDutyPct(0.0f);
+
+    _velPid.setGains(ms.velKp, ms.velKi, ms.velKd);
+    _velPid.setOutputLimit(100.0f);          // duty percent
+    _posPid.setGains(ms.posKp, ms.posKi, ms.posKd);
+    _posPid.setOutputLimit(ms.traverseVelDps);
+
+    if (hasEncoder()) {
+        _encOk = _enc.begin(_m == 0 ? Wire : Wire1,
+                            Board::AS5600_SDA[_m], Board::AS5600_SCL[_m],
+                            Board::AS5600_I2C_HZ);
+        if (!_encOk) Faults::raise((FaultBit)(FAULT_AS5600_M1 + _m));
+        _zeroCounts = _enc.counts();
+    } else {
+        _encOk = true;   // nothing to be unhealthy about
+    }
+
+    _begun = true;
+    _mode = ChannelMode::COAST;
+    return _encOk;
+}
+
+void Bts7960Channel::setVelocity(float dps) {
+    _mode = ChannelMode::VELOCITY;
+    _target = dps;
+}
+
+void Bts7960Channel::setPosition(float deg) {
+    if (!hasEncoder()) return;   // no reference to servo to - refuse
+    const MotorSettings& ms = Settings::d.motor[_m];
+    if (_mode != ChannelMode::POSITION) _posPid.reset();
+    _mode = ChannelMode::POSITION;
+    _target = constrain(deg, ms.travelMinDeg, ms.travelMaxDeg);
+}
+
+void Bts7960Channel::setDutyPct(float pct) {
+    _mode = ChannelMode::DUTY;
+    _target = constrain(pct, -100.0f, 100.0f);
+}
+
+void Bts7960Channel::stop() {
+    if (_mode == ChannelMode::STOP) return;
+    _mode = ChannelMode::STOP;
+    _target = 0.0f;
+}
+
+void Bts7960Channel::coast() {
+    if (_mode == ChannelMode::COAST) return;
+    _mode = ChannelMode::COAST;
+    _target = 0.0f;
+}
+
+void Bts7960Channel::zeroHere(float deg) {
+    _zeroCounts = _enc.counts() - (int32_t)(deg * countsPerDeg() * signf());
+    _posDeg = deg;
+    _posPid.reset();
+    _velPid.reset();
+}
+
+void Bts7960Channel::update(float dt) {
+    if (!_begun) return;
+    const MotorSettings& ms = Settings::d.motor[_m];
+
+    // --- feedback -----------------------------------------------------------
+    if (hasEncoder()) {
+        float prevPos = _posDeg;
+        if (_enc.update()) {
+            _encFails = 0;
+            if (!_encOk) {
+                _encOk = true;
+                Faults::clear((FaultBit)(FAULT_AS5600_M1 + _m));
+            }
+            _posDeg = ((float)(_enc.counts() - _zeroCounts) / countsPerDeg()) * signf();
+            float raw = (dt > 0.0f) ? (_posDeg - prevPos) / dt : 0.0f;
+            _velDps += kVelFilterAlpha * (raw - _velDps);
+        } else if (_encFails < 255) {
+            if (++_encFails >= kEncFailThreshold && _encOk) {
+                _encOk = false;
+                Faults::raise((FaultBit)(FAULT_AS5600_M1 + _m));
+            }
+        }
+    }
+
+    // --- control ------------------------------------------------------------
+    float duty = 0.0f;
+    float cmdDps = 0.0f;
+    bool  closedLoop = hasEncoder();
+
+    switch (_mode) {
+        case ChannelMode::DUTY:
+            _drv.setDutyPct(_target * signf());
+            _outDuty = _target;
+            _rampVel = _velDps;          // ramp rejoins from actual speed
+            _velPid.reset();
+            return;
+
+        case ChannelMode::COAST:
+            // NOTE: both PWM lines low is a BRAKE on this wiring (the module
+            // enables are not routed to the MCU) - true freewheeling is not
+            // achievable with the BTS7960 backend.
+            _drv.setDutyPct(0.0f);
+            _outDuty = 0.0f;
+            _rampVel = _velDps;
+            _velPid.reset();
+            return;
+
+        case ChannelMode::VELOCITY:
+            cmdDps = _target;
+            break;
+
+        case ChannelMode::POSITION:
+            _posPid.setGains(ms.posKp, ms.posKi, ms.posKd);
+            _posPid.setOutputLimit(ms.traverseVelDps);
+            cmdDps = _posPid.update(_target - _posDeg, dt);
+            break;
+
+        case ChannelMode::STOP:
+        default:
+            cmdDps = 0.0f;
+            break;
+    }
+
+    // Shared shaping: clamp then accel-ramp, same semantics as the Roboclaw
+    // backend so tuning language is identical across personalities.
+    if (ms.maxVelDps > 0.0f) cmdDps = constrain(cmdDps, -ms.maxVelDps, ms.maxVelDps);
+    if (ms.accelDps2 > 0.0f) {
+        float dv = ms.accelDps2 * dt;
+        if      (_rampVel < cmdDps) _rampVel = min(_rampVel + dv, cmdDps);
+        else                        _rampVel = max(_rampVel - dv, cmdDps);
+    } else {
+        _rampVel = cmdDps;
+    }
+
+    if (closedLoop) {
+        _velPid.setGains(ms.velKp, ms.velKi, ms.velKd);
+        _velPid.setOutputLimit(100.0f);
+        duty = _velPid.update(_rampVel - _velDps, dt);
+    } else {
+        // Open loop: best-effort mapping of the ramped speed request to duty.
+        float span = (ms.maxVelDps > 0.0f) ? ms.maxVelDps : 1.0f;
+        duty = constrain((_rampVel / span) * 100.0f, -100.0f, 100.0f);
+    }
+
+    _outDuty = duty;
+    _drv.setDutyPct(duty * signf());
+}
