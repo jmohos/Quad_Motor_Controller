@@ -260,6 +260,45 @@ Differences that matter when moving settings between the two backends:
 The bring-up sequence (steps 6–10) is otherwise identical: check polarity
 open loop with `jog m1 duty 10`, then velocity, then position.
 
+## Station animation programs
+
+The board plays the program matching its `station` ID. Programs live as data
+tables in [`src/animation/Stations.cpp`](../src/animation/Stations.cpp) —
+adding a station is a table entry, not new code. Currently defined:
+
+| Station | Name | Motion |
+|---|---|---|
+| 3 | Generator | both motors rotate continuously at 60 deg/s |
+| 6 | Robot | both motors sweep end-to-end with a 1 s hold, servos mirror |
+| 7 | Meter | motor 1 sweeps up, holds 2 s, returns, holds 1.5 s |
+
+Two conventions make a program work on any mechanism:
+
+- **Position steps are a fraction of travel** (0.0 = `travelmin`,
+  1.0 = `travelmax`), so the same choreography fits a 90° figure or a 340°
+  one — the installer sets the limits, the program describes the motion.
+- **Show intensity scales speed only.** Targets are always reached; dwell
+  times are deliberately not scaled, so slowing a show stretches the moves
+  but not the pauses.
+
+Where the show state comes from:
+
+- **Master online** (`REMOTE`): run/stop/intensity arrive over RS485.
+- **Master silent** (`LOCAL`): the station keeps performing its program at
+  the program's own default intensity — a cut cable never stops the figure.
+- A station ID with no program keeps its motors idle; `anim` lists which
+  IDs are defined.
+
+Bench testing without an animation controller:
+
+```
+anim                     show program, step, link, servos
+sim anim run 100         start the program as if the master commanded it
+sim anim run 50          same choreography at half speed
+sim anim stop            stop
+sim link on|off          force REMOTE / allow LOCAL fallback
+```
+
 ## Key reference
 
 | Key | Unit / values | Meaning |

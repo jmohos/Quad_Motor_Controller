@@ -42,6 +42,14 @@ struct Snapshot {
     bool     linkOnline;           // AnimCom master present (simulated until Phase 6)
 
     MotorSnap motor[Board::NUM_MOTORS];
+    float    servoTarget[Board::NUM_SERVOS];
+    float    servoActual[Board::NUM_SERVOS];
+
+    uint8_t  animState;            // ANIMCOM_STATE_*
+    uint8_t  animIntensity;        // percent
+    uint8_t  animStep, animSteps;  // program position
+    uint32_t animRxFrames, animCrcErrors, animSeqGaps;
+
     bool     rcBusOnline;          // Roboclaw answering on packet serial
     uint32_t rcStatusReg;          // 32-bit unit status (fw 4.x)
     uint32_t rcLastErrStatus;      // status value at the last RC_STATUS fault raise

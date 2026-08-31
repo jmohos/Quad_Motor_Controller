@@ -8,7 +8,10 @@
 //    core 1 (setup1/loop1) — 200 Hz control loop
 // =============================================================================
 #include <Arduino.h>
+#include "animation/AnimationEngine.h"
 #include "board/Board.h"
+#include "comms/AnimComProtocol.h"
+#include "comms/AnimComSlave.h"
 #include "comms/Console.h"
 #include "drivers/Endstop.h"
 #include "drivers/EstopOutput.h"
@@ -16,6 +19,8 @@
 #include "motion/Homing.h"
 #include "motion/MotorChannel.h"
 #include "motion/RoboclawChannel.h"
+#include "motion/ServoChannel.h"
+#include "system/AnimBus.h"
 #include "system/Faults.h"
 #include "system/JogBus.h"
 #include "system/Settings.h"
@@ -24,7 +29,7 @@
 #include "system/States.h"
 
 static constexpr const char* kFirmwareName    = "Quad Motor Controller";
-static constexpr const char* kFirmwareVersion = "2.0.0-phase5";
+static constexpr const char* kFirmwareVersion = "2.0.0-phase6";
 
 // Channel objects live statically; g_motor[] holds whichever backend the NVM
 // personality selects (nullptr = not yet supported, e.g. BTS until Phase 5).
@@ -37,6 +42,7 @@ static Bts7960Channel  g_btsChannel1(1);
 static MotorChannel*   g_motor[Board::NUM_MOTORS] = {nullptr, nullptr};
 static uint8_t         g_backend[Board::NUM_MOTORS] = {BACKEND_NONE, BACKEND_NONE};
 static Endstop         g_endstop[Board::NUM_MOTORS];
+static ServoChannel    g_servo[Board::NUM_SERVOS];
 
 // setup() and setup1() run CONCURRENTLY on this core. Core 1 must not touch
 // Settings or the mutexes until core 0 has initialized them.
@@ -54,14 +60,17 @@ void setup() {
 
     SharedState::begin();
     JogBus::begin();
+    AnimBus::begin();
     Settings::begin();
     Serial.begin(115200);
     Console::begin(kFirmwareName, kFirmwareVersion);
+    AnimComSlave::begin();
 
     g_core0Ready = true;   // release core 1
 }
 
 void loop() {
+    AnimComSlave::poll();
     Console::poll();
     digitalWrite(Board::STATUS_LED, (millis() / 500) & 1);   // 1 Hz heartbeat
     delay(1);
@@ -89,8 +98,13 @@ void setup1() {
         }
         g_motor[m]->begin();
     }
+    for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
+        g_servo[v].begin(v, Board::SERVO[v]);
+    }
+
     RoboclawChannel::beginBus();
     Homing::init(g_motor, g_endstop);
+    AnimationEngine::begin();
     StateMachine::begin();
 }
 
@@ -102,44 +116,74 @@ static void applyIdle(MotorChannel* ch, uint8_t m) {
     else                               ch->coast();
 }
 
-static void applyStateToChannels(SysState state, float dt) {
-    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-        MotorChannel* ch = g_motor[m];
-        if (!ch) continue;
+static void applyStateToChannels(SysState state, float dt, uint32_t nowMs,
+                                 const AnimShowState& show) {
+    // Set for each motor something actively commanded this tick; the rest
+    // fall back to the configured idle policy.
+    bool driven[Board::NUM_MOTORS] = {false, false};
 
-        switch (state) {
-        case SysState::MANUAL_LOCAL_OP: {
+    switch (state) {
+
+    case SysState::MANUAL_LOCAL_OP:
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+            MotorChannel* ch = g_motor[m];
+            if (!ch) continue;
             JogRequest jr = JogBus::get(m);
             switch (jr.kind) {
-                case JogKind::VELOCITY: ch->setVelocity(jr.value); break;
-                case JogKind::POSITION: ch->setPosition(jr.value); break;
-                case JogKind::DUTY:     ch->setDutyPct(jr.value);  break;
-                default:                applyIdle(ch, m);          break;
+                case JogKind::VELOCITY: ch->setVelocity(jr.value); driven[m] = true; break;
+                case JogKind::POSITION: ch->setPosition(jr.value); driven[m] = true; break;
+                case JogKind::DUTY:     ch->setDutyPct(jr.value);  driven[m] = true; break;
+                default: break;
             }
-            break;
         }
-        case SysState::HOME:
-            // Homing::update() commands the motors it is sequencing.
-            if (!Homing::driving(m)) applyIdle(ch, m);
-            break;
-        case SysState::ONLINE_REMOTE_OP:   // Phase 6 animation drives here
-        case SysState::OFFLINE_LOCAL_OP:
-            applyIdle(ch, m);
-            // A pressed endstop during normal operation means the mechanism
-            // ran past its homed range - stop the show.
+        break;
+
+    case SysState::HOME:
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+            driven[m] = Homing::driving(m);   // Homing::update() commands these
+        }
+        for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) g_servo[v].goStartup();
+        break;
+
+    case SysState::ONLINE_REMOTE_OP:
+    case SysState::OFFLINE_LOCAL_OP: {
+        AnimShowState eff = show;
+        if (state == SysState::OFFLINE_LOCAL_OP) {
+            // Master silent (plan D4): keep performing locally at the
+            // station's own default intensity rather than stopping.
+            eff.state     = ANIMCOM_STATE_RUN_AUTO;
+            eff.intensity = AnimationEngine::defaultIntensity();
+        }
+        AnimationEngine::update(dt, nowMs, eff, g_motor, g_servo, driven);
+
+        // A pressed endstop during normal operation means the mechanism ran
+        // past its homed range - stop the show.
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
             if (Settings::d.motor[m].endstopType == (uint8_t)EndstopType::LIMIT_SWITCH &&
                 g_endstop[m].tripped()) {
                 Faults::raise((FaultBit)(FAULT_ENDSTOP_HIT_M1 + m));
             }
-            break;
-        case SysState::BOOT:
-        case SysState::FAULT:
-        default:
-            ch->coast();
-            break;
         }
+        break;
+    }
+
+    case SysState::BOOT:
+    case SysState::FAULT:
+    default:
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+            if (g_motor[m]) g_motor[m]->coast();
+            driven[m] = true;            // coast is the command here
+        }
+        break;
+    }
+
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        MotorChannel* ch = g_motor[m];
+        if (!ch) continue;
+        if (!driven[m]) applyIdle(ch, m);
         ch->update(dt);
     }
+    for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) g_servo[v].update(dt);
 }
 
 void loop1() {
@@ -167,15 +211,23 @@ void loop1() {
     // --- tick body ----------------------------------------------------------
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) g_endstop[m].update();
 
-    StateMachine::update(millis());
+    uint32_t nowMs = millis();
+    AnimShowState show = AnimBus::read();
+    StateMachine::setLink(show.linkOnline);
+    StateMachine::update(nowMs);
     SysState state = StateMachine::state();
     if (state != SysState::MANUAL_LOCAL_OP && prevState == SysState::MANUAL_LOCAL_OP) {
         JogBus::clearAll();   // stale jogs must not fire on re-entry
     }
+    // Re-entering an operating state restarts the show from the top.
+    if ((state == SysState::ONLINE_REMOTE_OP || state == SysState::OFFLINE_LOCAL_OP) &&
+        (prevState != SysState::ONLINE_REMOTE_OP && prevState != SysState::OFFLINE_LOCAL_OP)) {
+        AnimationEngine::reset();
+    }
     prevState = state;
 
     if (state == SysState::HOME) Homing::update(dt);
-    applyStateToChannels(state, dt);
+    applyStateToChannels(state, dt, nowMs, show);
     RoboclawChannel::serviceBus(tick);
 
     // --- publish ------------------------------------------------------------
@@ -210,6 +262,18 @@ void loop1() {
             msn.encHealthy = bc->encoderHealthy();
         }
     }
+    for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
+        s.servoTarget[v] = g_servo[v].target();
+        s.servoActual[v] = g_servo[v].actual();
+    }
+    s.animState     = show.state;
+    s.animIntensity = show.intensity;
+    s.animStep      = AnimationEngine::stepIndex();
+    s.animSteps     = AnimationEngine::stepCount();
+    s.animRxFrames  = show.rxFrames;
+    s.animCrcErrors = show.crcErrors;
+    s.animSeqGaps   = show.seqGaps;
+
     s.rcBusOnline = RoboclawChannel::busOnline();
     s.rcStatusReg = RoboclawChannel::statusReg(s.rcStatusValid);
     s.rcLastErrStatus = RoboclawChannel::lastErrStatus();
