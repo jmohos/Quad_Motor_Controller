@@ -36,6 +36,7 @@ public:
     void setVelocity(float dps) override;
     void setPosition(float deg) override;
     void setDutyPct(float pct) override;
+    void setTraverseSpeed(float dps) override { _traverseOverride = max(0.0f, dps); }
     void stop() override;
     void coast() override;
 
@@ -61,6 +62,7 @@ private:
     float       _velDps = 0.0f;
     float       _rampVel = 0.0f;
     float       _outDuty = 0.0f;
+    float       _traverseOverride = 0.0f;   // 0 = use configured traversevel
     int32_t     _zeroCounts = 0;      // counts corresponding to 0 deg
     bool        _encOk = false;
     uint8_t     _encFails = 0;

@@ -29,6 +29,11 @@ public:
     virtual void setVelocity(float dps) = 0;
     virtual void setPosition(float deg) = 0;   // clamped to travel limits
     virtual void setDutyPct(float pct) = 0;    // -100..100, open loop
+
+    // Transient speed limit for subsequent position moves (the animation
+    // engine stages per-step speeds through this). 0 restores the motor's
+    // configured traverseVelDps. Never writes to Settings.
+    virtual void setTraverseSpeed(float dps) = 0;
     virtual void stop() = 0;
     virtual void coast() = 0;
 

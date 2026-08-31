@@ -10,6 +10,10 @@
 #include "../system/JogBus.h"
 #include "../motion/MotorChannel.h"
 #include "../motion/RoboclawChannel.h"
+#include "../animation/AnimationEngine.h"
+#include "../animation/Stations.h"
+#include "AnimComProtocol.h"
+#include "AnimComSlave.h"
 
 // ---------------------------------------------------------------------------
 // Settings field table - every NVM value editable as "cfg set <key> <value>".
@@ -86,6 +90,8 @@ const char* g_fwName = "";
 const char* g_fwVer  = "";
 
 } // namespace
+
+static const char* animStateName(uint8_t s);
 
 // ---------------------------------------------------------------------------
 
@@ -217,11 +223,8 @@ void Console::handleLine(char* line) {
         else if (argc >= 2 && strcasecmp(argv[1], "off") == 0) { StateMachine::requestManual(false); Serial.println("manual mode released"); }
         else Serial.println("usage: manual on|off");
     }
-    else if (strcasecmp(argv[0], "sim")    == 0) {
-        if      (argc >= 3 && strcasecmp(argv[1], "link") == 0 && strcasecmp(argv[2], "on")  == 0) { StateMachine::simLink(true);  Serial.println("sim: AnimCom master online"); }
-        else if (argc >= 3 && strcasecmp(argv[1], "link") == 0 && strcasecmp(argv[2], "off") == 0) { StateMachine::simLink(false); Serial.println("sim: AnimCom master offline"); }
-        else Serial.println("usage: sim link on|off   (stands in for AnimCom until Phase 6)");
-    }
+    else if (strcasecmp(argv[0], "sim")    == 0) cmdSim(argc, argv);
+    else if (strcasecmp(argv[0], "anim")   == 0) cmdAnim();
     else if (strcasecmp(argv[0], "reboot") == 0) { Serial.println("rebooting..."); Serial.flush(); rp2040.reboot(); }
     else Serial.printf("unknown command '%s' - type 'help'\r\n", argv[0]);
 }
@@ -241,7 +244,9 @@ void Console::cmdHelp() {
     Serial.println("jog stop                  stop all jogs");
     Serial.println("mot                       motor channel + Roboclaw bus detail");
     Serial.println("home                      re-home motors with endstop switches");
-    Serial.println("sim link on|off           simulate AnimCom master (until Phase 6)");
+    Serial.println("anim                      station program, show state, RS485 link");
+    Serial.println("sim link on|off           force master link online (bench)");
+    Serial.println("sim anim run|stop [pct]   inject a show command (bench)");
     Serial.println("estop                     show E-stop line (state machine owns it)");
     Serial.println("ver | reboot");
 }
@@ -253,8 +258,11 @@ void Console::cmdStatus() {
                   (unsigned long)(up / 60), (unsigned long)(up % 60));
     Serial.printf("state     : %s\r\n", sysStateName(s.state));
     Serial.printf("station   : %u\r\n", Settings::d.stationId);
-    Serial.printf("animcom   : %s (simulated until Phase 6)\r\n",
-                  s.linkOnline ? "online" : "offline");
+    Serial.printf("animcom   : %s | show %s %u%% | %s step %u/%u  (see 'anim')\r\n",
+                  s.linkOnline ? "online" : "offline",
+                  animStateName(s.animState), s.animIntensity,
+                  AnimationEngine::programName(),
+                  s.animStep + 1, s.animSteps);
     Serial.printf("faults    : active 0x%04lx latched 0x%04lx (see 'faults')\r\n",
                   (unsigned long)s.faultsActive, (unsigned long)s.faultsLatched);
     Serial.printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
@@ -452,6 +460,63 @@ void Console::cmdMot() {
         if (s.rcBattValid)   Serial.printf(" | batt %u.%02u V", s.rcBattMv / 1000, (s.rcBattMv % 1000) / 10);
         Serial.println();
     }
+}
+
+static const char* animStateName(uint8_t s) {
+    switch (s) {
+        case ANIMCOM_STATE_STOP:     return "STOP";
+        case ANIMCOM_STATE_RUN_AUTO: return "RUN";
+        case ANIMCOM_STATE_MANUAL:   return "MANUAL(master)";
+        default:                     return "?";
+    }
+}
+
+void Console::cmdAnim() {
+    Snapshot s = SharedState::read();
+    Serial.printf("station   : %u (%s)\r\n", Settings::d.stationId,
+                  AnimationEngine::programName());
+    if (!AnimationEngine::hasProgram()) {
+        Serial.println("            no program for this station id - motors stay idle");
+        Serial.print("            defined stations:");
+        for (uint8_t i = 0; i < stations_count(); i++) {
+            const StationProgram* p = stations_at(i);
+            Serial.printf(" %u=%s", p->stationId, p->name);
+        }
+        Serial.println();
+    } else {
+        Serial.printf("program   : step %u/%u\r\n",
+                      s.animStep + 1, s.animSteps);
+    }
+    Serial.printf("show      : %s intensity %u%%\r\n",
+                  animStateName(s.animState), s.animIntensity);
+    Serial.printf("link      : %s%s | rx %lu frames, crc errs %lu, seq gaps %lu\r\n",
+                  s.linkOnline ? "ONLINE" : "offline (running locally)",
+                  AnimComSlave::linkSimulated() ? " [simulated]" : "",
+                  (unsigned long)s.animRxFrames,
+                  (unsigned long)s.animCrcErrors,
+                  (unsigned long)s.animSeqGaps);
+    for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
+        Serial.printf("servo %u   : target %.1f deg, at %.1f deg\r\n",
+                      v + 3, s.servoTarget[v], s.servoActual[v]);
+    }
+}
+
+void Console::cmdSim(int argc, char** argv) {
+    if (argc >= 3 && strcasecmp(argv[1], "link") == 0) {
+        bool on = (strcasecmp(argv[2], "on") == 0);
+        AnimComSlave::simulateLink(on);
+        Serial.printf("sim: master link forced %s\r\n", on ? "ONLINE" : "off (real link only)");
+        return;
+    }
+    if (argc >= 3 && strcasecmp(argv[1], "anim") == 0) {
+        uint8_t intensity = (argc >= 4) ? (uint8_t)atoi(argv[3]) : 100;
+        if      (strcasecmp(argv[2], "run")  == 0) { AnimComSlave::simulateControl(ANIMCOM_STATE_RUN_AUTO, 0, intensity); Serial.printf("sim: RUN at %u%%\r\n", intensity); }
+        else if (strcasecmp(argv[2], "stop") == 0) { AnimComSlave::simulateControl(ANIMCOM_STATE_STOP, 0, intensity);     Serial.println("sim: STOP"); }
+        else Serial.println("usage: sim anim run|stop [intensity]");
+        return;
+    }
+    Serial.println("usage: sim link on|off        force the master link online for bench tests");
+    Serial.println("       sim anim run|stop [pct]  inject a show command as if from the master");
 }
 
 void Console::cmdEstop(int argc, char** argv) {

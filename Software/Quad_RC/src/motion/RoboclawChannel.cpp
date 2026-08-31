@@ -115,8 +115,9 @@ void RoboclawChannel::update(float dt) {
             cmdDps = _target;
             break;
         case ChannelMode::POSITION: {
+            float trav = (_traverseOverride > 0.0f) ? _traverseOverride : ms.traverseVelDps;
             _posPid.setGains(ms.posKp, ms.posKi, ms.posKd);
-            _posPid.setOutputLimit(ms.traverseVelDps);
+            _posPid.setOutputLimit(trav);
             cmdDps = _posPid.update(_target - _posDeg, dt);
             break;
         }

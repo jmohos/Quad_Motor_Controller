@@ -40,7 +40,10 @@ public:
     }
     static bool requestFaultAck();          // false if a critical cause is still active
     static bool requestHome();              // re-home from an operating state
-    static void simLink(bool online)      { _linkOnline = online; }  // Phase 6 removes
+
+    // Fed from AnimBus every control tick (includes the console's bench
+    // override). Silence is a state change, never a fault - see plan D4.
+    static void setLink(bool online)      { _linkOnline = online; }
 
 private:
     static void enter(SysState s, uint32_t nowMs);
