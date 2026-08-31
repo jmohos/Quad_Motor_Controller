@@ -12,6 +12,7 @@
 #include "comms/Console.h"
 #include "drivers/Endstop.h"
 #include "drivers/EstopOutput.h"
+#include "motion/Bts7960Channel.h"
 #include "motion/Homing.h"
 #include "motion/MotorChannel.h"
 #include "motion/RoboclawChannel.h"
@@ -23,13 +24,18 @@
 #include "system/States.h"
 
 static constexpr const char* kFirmwareName    = "Quad Motor Controller";
-static constexpr const char* kFirmwareVersion = "2.0.0-phase4";
+static constexpr const char* kFirmwareVersion = "2.0.0-phase5";
 
 // Channel objects live statically; g_motor[] holds whichever backend the NVM
 // personality selects (nullptr = not yet supported, e.g. BTS until Phase 5).
+// Both backends are constructed statically; g_motor[] points at whichever
+// one this board's NVM personality selects, per plan D1/D2.
 static RoboclawChannel g_rcChannel0(0);
 static RoboclawChannel g_rcChannel1(1);
+static Bts7960Channel  g_btsChannel0(0);
+static Bts7960Channel  g_btsChannel1(1);
 static MotorChannel*   g_motor[Board::NUM_MOTORS] = {nullptr, nullptr};
+static uint8_t         g_backend[Board::NUM_MOTORS] = {BACKEND_NONE, BACKEND_NONE};
 static Endstop         g_endstop[Board::NUM_MOTORS];
 
 // setup() and setup1() run CONCURRENTLY on this core. Core 1 must not touch
@@ -73,11 +79,15 @@ void setup1() {
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         g_endstop[m].begin(Board::ENDSTOP[m]);
         if (Settings::d.motor[m].motorType == (uint8_t)MotorType::ROBOCLAW) {
-            g_motor[m] = (m == 0) ? (MotorChannel*)&g_rcChannel0
-                                  : (MotorChannel*)&g_rcChannel1;
-            g_motor[m]->begin();
+            g_motor[m]   = (m == 0) ? (MotorChannel*)&g_rcChannel0
+                                    : (MotorChannel*)&g_rcChannel1;
+            g_backend[m] = BACKEND_ROBOCLAW;
+        } else {
+            g_motor[m]   = (m == 0) ? (MotorChannel*)&g_btsChannel0
+                                    : (MotorChannel*)&g_btsChannel1;
+            g_backend[m] = BACKEND_BTS7960;
         }
-        // BTS7960 backend arrives in Phase 5; until then that motor is absent.
+        g_motor[m]->begin();
     }
     RoboclawChannel::beginBus();
     Homing::init(g_motor, g_endstop);
@@ -183,14 +193,22 @@ void loop1() {
         MotorChannel* ch = g_motor[m];
         if (!ch) continue;
         MotorSnap& msn = s.motor[m];
-        msn.configuredRoboclaw = true;
-        msn.mode      = (uint8_t)ch->mode();
-        msn.posDeg    = ch->positionDeg();
-        msn.velDps    = ch->velocityDps();
-        msn.target    = ch->target();
-        RoboclawChannel* rcc = (m == 0) ? &g_rcChannel0 : &g_rcChannel1;
-        msn.encCounts = rcc->encCounts();
-        msn.cmdQpps   = rcc->cmdQpps();
+        msn.backend = g_backend[m];
+        msn.mode    = (uint8_t)ch->mode();
+        msn.posDeg  = ch->positionDeg();
+        msn.velDps  = ch->velocityDps();
+        msn.target  = ch->target();
+        if (g_backend[m] == BACKEND_ROBOCLAW) {
+            RoboclawChannel* rcc = (m == 0) ? &g_rcChannel0 : &g_rcChannel1;
+            msn.encCounts = rcc->encCounts();
+            msn.cmdQpps   = rcc->cmdQpps();
+            msn.encHealthy = true;
+        } else {
+            Bts7960Channel* bc = (m == 0) ? &g_btsChannel0 : &g_btsChannel1;
+            msn.encCounts  = bc->encCounts();
+            msn.outDutyPct = bc->outDutyPct();
+            msn.encHealthy = bc->encoderHealthy();
+        }
     }
     s.rcBusOnline = RoboclawChannel::busOnline();
     s.rcStatusReg = RoboclawChannel::statusReg(s.rcStatusValid);

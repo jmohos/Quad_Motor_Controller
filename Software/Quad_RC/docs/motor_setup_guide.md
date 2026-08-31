@@ -225,6 +225,41 @@ Sanity numbers this implies: 34400 counts/output rev = 95.56 counts/deg;
 velmaxqpps 8600 = a free-run top speed of ~90 output-deg/s (~15 output RPM);
 homespeed 30 deg/s = ~2867 QPPS at the Roboclaw.
 
+## BTS7960 configuration
+
+The same board and the same firmware drive BTS7960 modules instead of a
+Roboclaw — only wiring and config differ. Skip step 1 (no Roboclaw to
+provision) and set:
+
+```
+cfg set m1.type bts7960
+cfg set m1.encoder as5600      # or none for open-loop velocity only
+cfg set m1.cpr 4096            # AS5600 is 12-bit: 4096 counts per encoder rev
+cfg set m1.gearratio <ratio>   # motor revs per output rev
+cfg save
+```
+
+Differences that matter when moving settings between the two backends:
+
+- **`velkp/velki/velkd` mean different things.** On Roboclaw they are the
+  *Roboclaw's* gains in the QPPS domain (pushed to its EEPROM). On BTS7960
+  they are *Pico* gains mapping deg/s error to duty percent — start small
+  (e.g. `velkp 0.5`, `velki 0.2`, `velkd 0`) and tune on the bench.
+  `poskp/poski/poskd`, `accel`, `maxvel`, `travelmin/max` and
+  `traversevel` mean the same on both.
+- **`idle coast` cannot truly freewheel.** The board routes only the two
+  PWM lines to each module (enables are strapped on the module), so both
+  lines low is a *brake*. Coast and stop therefore behave alike here.
+- **`encoder none`** runs open loop: velocity commands map proportionally
+  to duty against `maxvel`, and position commands are refused (no
+  reference to servo to). Homing needs an encoder plus an endstop.
+- **AS5600 health** is supervised: a missing/weak/too-strong magnet or a
+  dead I2C bus raises the `ENCODER M1`/`ENCODER M2` critical fault after
+  0.1 s. `mot` shows `enc ok` or `enc FAULT` per motor.
+
+The bring-up sequence (steps 6–10) is otherwise identical: check polarity
+open loop with `jog m1 duty 10`, then velocity, then position.
+
 ## Key reference
 
 | Key | Unit / values | Meaning |

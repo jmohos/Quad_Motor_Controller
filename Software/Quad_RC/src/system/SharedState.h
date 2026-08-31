@@ -13,14 +13,18 @@
 #include "../board/Board.h"
 #include "States.h"
 
+enum : uint8_t { BACKEND_NONE = 0, BACKEND_ROBOCLAW = 1, BACKEND_BTS7960 = 2 };
+
 struct MotorSnap {
+    uint8_t backend;               // BACKEND_* - which driver owns this motor
     uint8_t mode;                  // ChannelMode
     float   posDeg;
     float   velDps;
     float   target;
     int32_t encCounts;
-    int32_t cmdQpps;
-    bool    configuredRoboclaw;    // false = BTS (Phase 5) or unconfigured
+    int32_t cmdQpps;               // Roboclaw backend
+    float   outDutyPct;            // BTS backend
+    bool    encHealthy;            // BTS backend: AS5600 responding
 };
 
 struct Snapshot {
