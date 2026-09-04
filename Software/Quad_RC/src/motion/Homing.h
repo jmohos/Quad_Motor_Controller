@@ -2,18 +2,18 @@
 // =============================================================================
 //  Homing.h - per-motor homing sequencer (runs during the HOME state, core 1)
 //
-//  Scheme (per the bench-confirmed spec): the home switch sits at one end of
-//  travel; the motor seeks toward it in homeDir at homeSpeedDps, the encoder
-//  is ZEROED AT THE TRIP POINT, then the motor backs off until the switch
-//  releases (plus a small margin). Valid motion afterwards is
-//  travelMinDeg..travelMaxDeg. The Roboclaw S4/S5 Limit(Rev) provisioning is
-//  the hardware backstop for the seek move.
+//  Scheme: the home switch sits at one end of travel; the motor seeks toward
+//  it in homeDir at homeSpeedDps, then advances back off it by homeOffsetDeg
+//  and ZEROES THERE. Zero is therefore a safe standoff position, never the
+//  switch itself - so an animation commanding 0 deg cannot re-trigger the
+//  switch. Valid motion afterwards is travelMinDeg..travelMaxDeg, and the
+//  Roboclaw S4/S5 Limit(Rev) provisioning is the hardware backstop.
 //
 //  Per-motor phases:
 //    RELEASE  - switch already pressed at start: move away until it opens
 //    SEEK     - creep toward the switch until it trips
-//    SETTLE   - hold still briefly, then zero the encoder here
-//    BACKOFF  - move away until the switch opens + margin
+//    SETTLE   - hold still briefly to let the mechanism stop
+//    OFFSET   - advance homeOffsetDeg off the switch, then zero here
 //    DONE / FAILED
 //
 //  Aborts (raise the motor's named critical fault, stop the motor):
@@ -26,7 +26,7 @@
 #include "../drivers/Endstop.h"
 
 enum class HomePhase : uint8_t {
-    IDLE = 0, RELEASE, SEEK, SETTLE, BACKOFF, DONE, FAILED
+    IDLE = 0, RELEASE, SEEK, SETTLE, OFFSET, DONE, FAILED
 };
 
 class Homing {
@@ -57,7 +57,7 @@ private:
     static float     _elapsedS[Board::NUM_MOTORS];
     static float     _startPos[Board::NUM_MOTORS];
     static float     _settleS[Board::NUM_MOTORS];
+    static float     _tripPos[Board::NUM_MOTORS];    // position when the switch made
 
-    static constexpr float kSettleTimeS    = 0.3f;   // rest before zeroing
-    static constexpr float kBackoffExtraDeg = 2.0f;  // past switch release
+    static constexpr float kSettleTimeS = 0.3f;      // rest before measuring
 };

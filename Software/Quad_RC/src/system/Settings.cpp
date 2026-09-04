@@ -21,9 +21,12 @@ void Settings::begin() {
     }
 }
 
-// --- v2 layout (before accelDps2/maxVelDps) kept verbatim for migration ----
+// --- v4 layout, kept verbatim so existing boards migrate in place ----------
+// v5 adds homeOffsetDeg to MotorSettings. Only the immediately previous
+// version is carried; anything older loads factory defaults and raises the
+// NVM warning, which is what the setup guide tells the operator to expect.
 namespace {
-struct MotorSettingsV2 {
+struct MotorSettingsV4 {
     uint8_t  motorType, encoderType, endstopType, homeOnStart;
     uint8_t  homeDir, invert, jogMode, idleHold;
     float    homeSpeedDps, homeTimeoutS, homeDistanceLimitDeg;
@@ -33,24 +36,16 @@ struct MotorSettingsV2 {
     uint32_t velMaxQpps;
     float    posKp, posKi, posKd;
     float    travelMinDeg, travelMaxDeg, traverseVelDps;
+    float    accelDps2, maxVelDps;
 };
-struct SettingsDataV2 {
+struct SettingsDataV4 {
     uint32_t magic;
     uint16_t version;
     uint8_t  stationId, rcAddr;
-    MotorSettingsV2 motor[Board::NUM_MOTORS];
+    MotorSettingsV4 motor[Board::NUM_MOTORS];
     ServoSettings   servo[Board::NUM_SERVOS];
-    uint32_t crc;
-};
-
-// v3 differs from v4 only by the trailing autoRun + reserved block; the
-// motor and servo layouts are identical.
-struct SettingsDataV3 {
-    uint32_t magic;
-    uint16_t version;
-    uint8_t  stationId, rcAddr;
-    MotorSettings motor[Board::NUM_MOTORS];
-    ServoSettings servo[Board::NUM_SERVOS];
+    uint8_t  autoRun;
+    uint8_t  reserved[15];
     uint32_t crc;
 };
 } // namespace
@@ -68,34 +63,21 @@ bool Settings::load() {
         return true;
     }
 
-    if (hdr.version == 3) {
-        SettingsDataV3 old;
+    if (hdr.version == 4) {
+        SettingsDataV4 old;
         EEPROM.get(0, old);
-        if (old.crc != crc32(&old, sizeof(SettingsDataV3) - sizeof(uint32_t))) return false;
+        if (old.crc != crc32(&old, sizeof(SettingsDataV4) - sizeof(uint32_t))) return false;
         defaults();
         d.stationId = old.stationId;
         d.rcAddr    = old.rcAddr;
-        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) d.motor[m] = old.motor[m];
-        for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) d.servo[s] = old.servo[s];
-        // autoRun stays at the defaults() value (off)
-        return true;   // 'cfg save' rewrites as v4
-    }
-
-    if (hdr.version == 2) {
-        // Migrate: copy the common fields, default the v3 additions.
-        SettingsDataV2 old;
-        EEPROM.get(0, old);
-        if (old.crc != crc32(&old, sizeof(SettingsDataV2) - sizeof(uint32_t))) return false;
-        defaults();
-        d.stationId = old.stationId;
-        d.rcAddr    = old.rcAddr;
+        d.autoRun   = old.autoRun;
         for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-            const MotorSettingsV2& o = old.motor[m];
+            const MotorSettingsV4& o = old.motor[m];
             MotorSettings& n = d.motor[m];
-            n.motorType = o.motorType;   n.encoderType = o.encoderType;
+            n.motorType = o.motorType;     n.encoderType = o.encoderType;
             n.endstopType = o.endstopType; n.homeOnStart = o.homeOnStart;
-            n.homeDir = o.homeDir;       n.invert = o.invert;
-            n.jogMode = o.jogMode;       n.idleHold = o.idleHold;
+            n.homeDir = o.homeDir;         n.invert = o.invert;
+            n.jogMode = o.jogMode;         n.idleHold = o.idleHold;
             n.homeSpeedDps = o.homeSpeedDps;
             n.homeTimeoutS = o.homeTimeoutS;
             n.homeDistanceLimitDeg = o.homeDistanceLimitDeg;
@@ -105,10 +87,11 @@ bool Settings::load() {
             n.posKp = o.posKp; n.posKi = o.posKi; n.posKd = o.posKd;
             n.travelMinDeg = o.travelMinDeg;  n.travelMaxDeg = o.travelMaxDeg;
             n.traverseVelDps = o.traverseVelDps;
-            // accelDps2 / maxVelDps stay at defaults() values
+            n.accelDps2 = o.accelDps2;        n.maxVelDps = o.maxVelDps;
+            // homeOffsetDeg keeps the defaults() value
         }
         for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) d.servo[s] = old.servo[s];
-        return true;   // 'cfg save' rewrites as v3
+        return true;   // 'cfg save' rewrites as v5
     }
 
     return false;
@@ -150,6 +133,7 @@ void Settings::defaults() {
         ms.homeSpeedDps         = 30.0f;
         ms.homeTimeoutS         = 20.0f;
         ms.homeDistanceLimitDeg = 400.0f;
+        ms.homeOffsetDeg        = 5.0f;   // clear of the switch; becomes 0 deg
 
         // 500-line quadrature x4 edges; MUST be set for the actual encoder.
         ms.countsPerRev = 2000;
