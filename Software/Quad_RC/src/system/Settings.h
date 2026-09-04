@@ -67,6 +67,11 @@ struct SettingsData {
     uint8_t  rcAddr;               // Roboclaw packet serial address
     MotorSettings motor[Board::NUM_MOTORS];
     ServoSettings servo[Board::NUM_SERVOS];
+
+    // v4 additions
+    uint8_t  autoRun;              // 0 = stay stopped when the master is silent
+                                   // 1 = perform locally (design-notes fallback)
+    uint8_t  reserved[15];         // room for future flags without a migration
     uint32_t crc;                  // CRC32 of everything above, keep last
 };
 
@@ -86,5 +91,5 @@ public:
     static bool consumeFlashStall();
 
     static constexpr uint32_t kMagic   = 0x514D4332u;  // "QMC2"
-    static constexpr uint16_t kVersion = 3;   // v2 blobs migrate in load()
+    static constexpr uint16_t kVersion = 4;   // v2/v3 blobs migrate in load()
 };

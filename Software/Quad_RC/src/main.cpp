@@ -148,9 +148,11 @@ static void applyStateToChannels(SysState state, float dt, uint32_t nowMs,
     case SysState::ONLINE_REMOTE_OP:
     case SysState::OFFLINE_LOCAL_OP: {
         AnimShowState eff = show;
-        if (state == SysState::OFFLINE_LOCAL_OP) {
-            // Master silent (plan D4): keep performing locally at the
-            // station's own default intensity rather than stopping.
+        if (state == SysState::OFFLINE_LOCAL_OP && Settings::d.autoRun) {
+            // Master silent and this station is configured to carry on
+            // (plan D4): perform locally at the program's default intensity.
+            // With autorun off we leave the last commanded show state alone,
+            // so a bench board stays still until something asks it to run.
             eff.state     = ANIMCOM_STATE_RUN_AUTO;
             eff.intensity = AnimationEngine::defaultIntensity();
         }

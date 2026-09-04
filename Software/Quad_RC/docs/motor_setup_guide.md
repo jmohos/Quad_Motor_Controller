@@ -284,10 +284,23 @@ Two conventions make a program work on any mechanism:
 Where the show state comes from:
 
 - **Master online** (`REMOTE`): run/stop/intensity arrive over RS485.
-- **Master silent** (`LOCAL`): the station keeps performing its program at
-  the program's own default intensity — a cut cable never stops the figure.
+- **Master silent** (`LOCAL`): behaviour depends on `autorun`.
 - A station ID with no program keeps its motors idle; `anim` lists which
   IDs are defined.
+
+```
+cfg set autorun off      (default) stay as last commanded when the master
+                         goes silent - a board that has not been told to
+                         run stays still through boot and homing
+cfg set autorun on       perform the program locally at its default
+                         intensity whenever the master is silent, so a cut
+                         cable or dead controller never stops the figure
+```
+
+Set `autorun on` for installed float stations that must keep performing
+unattended; leave it off on the bench, during setup, and any time people
+may be working on the mechanism. With it off the station still follows the
+master normally — and `sim anim run` still works for bench testing.
 
 Bench testing without an animation controller:
 

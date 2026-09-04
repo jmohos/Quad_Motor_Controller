@@ -99,6 +99,7 @@ void Console::buildFieldTable() {
     g_nFields = 0;
     addField("", "station", Field::U8, &Settings::d.stationId);
     addField("", "rcaddr",  Field::U8, &Settings::d.rcAddr);
+    addField("", "autorun", Field::EN, &Settings::d.autoRun, kBoolNames, 2);
 
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         char pre[4];
@@ -496,6 +497,10 @@ void Console::cmdAnim() {
                   animStateName(s.animState), s.animIntensity,
                   AnimComSlave::controlSimulated()
                       ? "  [bench override - 'sim anim off' to release]" : "");
+    Serial.printf("autorun   : %s (master silent -> %s)\r\n",
+                  Settings::d.autoRun ? "on" : "off",
+                  Settings::d.autoRun ? "perform locally"
+                                      : "stay as last commanded");
     Serial.printf("link      : %s%s | rx %lu frames, crc errs %lu, seq gaps %lu\r\n",
                   s.linkOnline ? "ONLINE" : "offline (running locally)",
                   AnimComSlave::linkSimulated() ? " [simulated]" : "",

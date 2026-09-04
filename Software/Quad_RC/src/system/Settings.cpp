@@ -42,6 +42,17 @@ struct SettingsDataV2 {
     ServoSettings   servo[Board::NUM_SERVOS];
     uint32_t crc;
 };
+
+// v3 differs from v4 only by the trailing autoRun + reserved block; the
+// motor and servo layouts are identical.
+struct SettingsDataV3 {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t  stationId, rcAddr;
+    MotorSettings motor[Board::NUM_MOTORS];
+    ServoSettings servo[Board::NUM_SERVOS];
+    uint32_t crc;
+};
 } // namespace
 
 bool Settings::load() {
@@ -55,6 +66,19 @@ bool Settings::load() {
         if (tmp.crc != crc32(&tmp, sizeof(SettingsData) - sizeof(uint32_t))) return false;
         d = tmp;
         return true;
+    }
+
+    if (hdr.version == 3) {
+        SettingsDataV3 old;
+        EEPROM.get(0, old);
+        if (old.crc != crc32(&old, sizeof(SettingsDataV3) - sizeof(uint32_t))) return false;
+        defaults();
+        d.stationId = old.stationId;
+        d.rcAddr    = old.rcAddr;
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) d.motor[m] = old.motor[m];
+        for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) d.servo[s] = old.servo[s];
+        // autoRun stays at the defaults() value (off)
+        return true;   // 'cfg save' rewrites as v4
     }
 
     if (hdr.version == 2) {
@@ -108,6 +132,9 @@ void Settings::defaults() {
     d.version   = kVersion;
     d.stationId = 0x03;
     d.rcAddr    = Board::ROBOCLAW_DEFAULT_ADDR;
+    // Off by default: a board must be told to perform, so a freshly booted
+    // or bench-mounted station never lunges into its program on its own.
+    d.autoRun   = 0;
 
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         MotorSettings& ms = d.motor[m];
