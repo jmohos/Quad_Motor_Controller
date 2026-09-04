@@ -190,6 +190,19 @@ static void applyStateToChannels(SysState state, float dt, uint32_t nowMs,
         MotorChannel* ch = g_motor[m];
         if (!ch) continue;
         if (!driven[m]) applyIdle(ch, m);
+
+        // Endstop interlock, applied after every policy layer has had its
+        // say and before the channel computes output: while the switch is
+        // made, motion further into it is refused. The homing switch sits
+        // at the homedir end, so that is the blocked direction.
+        const MotorSettings& ms = Settings::d.motor[m];
+        float block = 0.0f;
+        if (ms.endstopType == (uint8_t)EndstopType::LIMIT_SWITCH &&
+            g_endstop[m].tripped()) {
+            block = (ms.homeDir == (uint8_t)HomeDir::CCW) ? -1.0f : 1.0f;
+        }
+        ch->blockDirection(block);
+
         ch->update(dt);
     }
     for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) g_servo[v].update(dt);

@@ -121,11 +121,14 @@ void RoboclawChannel::update(float dt) {
             cmdDps = _posPid.update(_target - _posDeg, dt);
             break;
         }
-        case ChannelMode::DUTY:
-            _outDuty = (int16_t)(_target * 327.67f * signf());
+        case ChannelMode::DUTY: {
+            float duty = _target;
+            if (_blockSign != 0.0f && duty * _blockSign > 0.0f) duty = 0.0f;
+            _outDuty = (int16_t)(duty * 327.67f * signf());
             _outQpps = 0;
             _rampVel = _velDps;   // rejoin ramp from actual speed later
             return;
+        }
         case ChannelMode::COAST:
             _outQpps = 0;
             _outDuty = 0;
@@ -146,6 +149,9 @@ void RoboclawChannel::update(float dt) {
     } else {
         _rampVel = cmdDps;
     }
+
+    // Endstop interlock: never drive further into a switch that is made.
+    if (_blockSign != 0.0f && _rampVel * _blockSign > 0.0f) _rampVel = 0.0f;
 
     float qpps = _rampVel * countsPerDeg() * signf();
     float lim  = (float)ms.velMaxQpps;

@@ -119,12 +119,15 @@ void Bts7960Channel::update(float dt) {
     bool  closedLoop = hasEncoder();
 
     switch (_mode) {
-        case ChannelMode::DUTY:
-            _drv.setDutyPct(_target * signf());
-            _outDuty = _target;
+        case ChannelMode::DUTY: {
+            float d = _target;
+            if (_blockSign != 0.0f && d * _blockSign > 0.0f) d = 0.0f;
+            _drv.setDutyPct(d * signf());
+            _outDuty = d;
             _rampVel = _velDps;          // ramp rejoins from actual speed
             _velPid.reset();
             return;
+        }
 
         case ChannelMode::COAST:
             // NOTE: both PWM lines low is a BRAKE on this wiring (the module
@@ -164,6 +167,9 @@ void Bts7960Channel::update(float dt) {
     } else {
         _rampVel = cmdDps;
     }
+
+    // Endstop interlock: never drive further into a switch that is made.
+    if (_blockSign != 0.0f && _rampVel * _blockSign > 0.0f) _rampVel = 0.0f;
 
     if (closedLoop) {
         _velPid.setGains(ms.velKp, ms.velKi, ms.velKd);
