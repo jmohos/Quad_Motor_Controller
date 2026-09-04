@@ -5,13 +5,14 @@
 //  A program is a looping list of steps. Adding a station is a table entry,
 //  never a new code branch (architecture plan, animation/).
 //
-//  Two conventions make a program portable across mechanisms:
+//  Units are what they say they are - everything is on the OUTPUT SHAFT:
 //
-//   * POSITION values are a FRACTION of the motor's configured travel
-//     (0.0 = travelMinDeg, 1.0 = travelMaxDeg). The same robot program then
-//     works whether the figure turns 90 deg or 340 deg - the installer sets
-//     the travel limits, the program describes the choreography.
-//   * VELOCITY values are absolute deg/s on the output shaft.
+//   * POSITION steps give an absolute angle in DEGREES. It is clamped to the
+//     motor's travelMinDeg..travelMaxDeg for safety, so a program can never
+//     drive a figure past its configured limits.
+//   * VELOCITY steps give deg/s.
+//   * speed[] is the traverse rate in deg/s for a POSITION move; 0 means
+//     use that motor's configured traversevel.
 //
 //  Show intensity (0-200 %, from the animation controller) scales SPEED only:
 //  targets are always reached, the figure just moves slower or faster. Dwell
@@ -30,13 +31,17 @@ enum class AnimAct : uint8_t {
 
 struct AnimStep {
     AnimAct  act[Board::NUM_MOTORS];
-    float    val[Board::NUM_MOTORS];        // travel fraction, or deg/s
+    float    deg[Board::NUM_MOTORS];        // POSITION: absolute degrees
+                                            // VELOCITY: deg/s
     float    speed[Board::NUM_MOTORS];      // POSITION traverse deg/s @100%;
                                             // 0 = use the motor's traversevel
     bool     servoSet[Board::NUM_SERVOS];
     float    servoDeg[Board::NUM_SERVOS];   // absolute degrees
     uint32_t durationMs;                    // 0 = advance when motors arrive
 };
+
+// Sentinel for a step that never advances on its own (continuous motion).
+static constexpr uint32_t ANIM_FOREVER = 0xFFFFFFFFu;
 
 struct StationProgram {
     uint8_t         stationId;
