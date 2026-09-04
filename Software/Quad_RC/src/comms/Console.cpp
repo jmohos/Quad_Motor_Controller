@@ -461,9 +461,17 @@ void Console::cmdMot() {
     if (anyRoboclaw) {
         char ver[48];
         RoboclawChannel::getVersion(ver, sizeof(ver));
-        Serial.printf("bus: %s | fw '%s' | tx errs %lu",
+        Serial.printf("bus: %s | fw '%s' | tx errs %lu | rx bytes %lu",
                       s.rcBusOnline ? "online" : "OFFLINE (backoff probe 2 Hz)",
-                      ver, (unsigned long)s.rcErrCount);
+                      ver, (unsigned long)s.rcErrCount,
+                      (unsigned long)RoboclawChannel::rxBytes());
+        if (!s.rcBusOnline) {
+            Serial.print(RoboclawChannel::rxBytes() == 0
+                ? "\r\n     rx bytes 0: nothing is arriving - check the S1/S2 harness, or"
+                  " that the Roboclaw is still in Packet Serial mode"
+                : "\r\n     bytes arriving but transactions fail - suspect baud/address"
+                  " mismatch or line noise");
+        }
         if (s.rcStatusValid) Serial.printf(" | status 0x%08lx", (unsigned long)s.rcStatusReg);
         if (s.rcBattValid)   Serial.printf(" | batt %u.%02u V", s.rcBattMv / 1000, (s.rcBattMv % 1000) / 10);
         Serial.println();

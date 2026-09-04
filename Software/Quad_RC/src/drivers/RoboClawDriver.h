@@ -44,6 +44,12 @@ public:
     bool     readVersion(char* buf, uint8_t bufLen);
     uint32_t errorCount() const { return _errCount; }
 
+    // Bytes seen on RX since boot (reply bytes plus anything drained as
+    // stale). Distinguishes a dead/miswired line or wrong Roboclaw mode
+    // (stays 0) from a live but garbled link - wrong baud, noise - which
+    // still accumulates bytes while transactions fail.
+    uint32_t rxByteCount() const { return _rxBytes; }
+
     // Unit status bits (cmd 90) - transcribed from the user manual p.76
     // table, NOT the generic layout. Semantics from the same page: warning
     // flags AND the E-Stop bit clear automatically when read; other error
@@ -82,6 +88,7 @@ private:
     uint32_t _errCount = 0;
     uint16_t _crc = 0;
     uint32_t _txDeadlineUs = 0;   // reply deadline for the current transaction
+    uint32_t _rxBytes = 0;        // total bytes received since boot
 
     void _crcReset() { _crc = 0; }
     void _crcUpdate(uint8_t b);
