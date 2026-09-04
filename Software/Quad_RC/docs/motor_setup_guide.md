@@ -138,6 +138,13 @@ cfg set m1.poski 0.0
 cfg set m1.poskd 0.0
 ```
 
+Homing sequence: seek toward the switch at `homespeed` → settle → advance
+back off the switch by `homeoffset` → **zero there**. Zero is therefore a
+standoff position clear of the switch, so an animation commanding 0° can
+never re-trigger it. Set `homeoffset` comfortably larger than the distance
+your switch needs to release (5–10° is typical); homing keeps moving until
+the switch actually releases even if the offset is set too small.
+
 Homing (requires `endstop switch`). **These three are coupled:**
 `hometimeout` covers the whole sequence, so it must outlast the worst-case
 seek — roughly `homedist / homespeed`, plus margin. Lowering `homespeed`
@@ -150,6 +157,8 @@ cfg set m1.homedir cw        direction it travels seeking the switch
 cfg set m1.homespeed 30      creep speed, deg/s
 cfg set m1.hometimeout 20    abort + fault after this many seconds
 cfg set m1.homedist 400      abort + fault after this much travel, deg
+cfg set m1.homeoffset 5      after tripping the switch, advance this far
+                             back off it - that point becomes 0 deg
 ```
 
 ## 8. Servos (s3., s4.)

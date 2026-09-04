@@ -9,6 +9,7 @@ bool      Homing::_homed[Board::NUM_MOTORS]    = {false, false};
 float     Homing::_elapsedS[Board::NUM_MOTORS] = {0, 0};
 float     Homing::_startPos[Board::NUM_MOTORS] = {0, 0};
 float     Homing::_settleS[Board::NUM_MOTORS]  = {0, 0};
+float     Homing::_tripPos[Board::NUM_MOTORS]  = {0, 0};
 
 void Homing::init(MotorChannel* const* motors, Endstop* endstops) {
     _motors = motors;
@@ -46,7 +47,7 @@ bool Homing::driving(uint8_t m) {
     if (m >= Board::NUM_MOTORS) return false;
     HomePhase p = _phase[m];
     return p == HomePhase::RELEASE || p == HomePhase::SEEK ||
-           p == HomePhase::SETTLE  || p == HomePhase::BACKOFF;
+           p == HomePhase::SETTLE  || p == HomePhase::OFFSET;
 }
 
 bool Homing::allDone() {
@@ -94,19 +95,28 @@ void Homing::update(float dt) {
             ch->stop();
             _settleS[m] += dt;
             if (_settleS[m] >= kSettleTimeS) {
-                ch->zeroHere(0.0f);        // the trip point defines zero
-                _phase[m] = HomePhase::BACKOFF;
+                // Record where the switch made, once the mechanism is still.
+                _tripPos[m] = ch->positionDeg();
+                _phase[m] = HomePhase::OFFSET;
             }
             break;
 
-        case HomePhase::BACKOFF:
+        case HomePhase::OFFSET: {
+            // Advance off the switch by homeOffsetDeg; THAT point becomes
+            // zero, so a later command to 0 deg cannot touch the switch.
+            // The switch must also have released - if it holds on longer
+            // than the configured offset, keep going rather than zeroing
+            // while still on it.
             ch->setVelocity(-dir * ms.homeSpeedDps);
-            if (!tripped && fabsf(ch->positionDeg()) >= kBackoffExtraDeg) {
+            float moved = fabsf(ch->positionDeg() - _tripPos[m]);
+            if (!tripped && moved >= ms.homeOffsetDeg) {
                 ch->stop();
+                ch->zeroHere(0.0f);
                 _homed[m] = true;
                 _phase[m] = HomePhase::DONE;
             }
             break;
+        }
 
         default:
             break;

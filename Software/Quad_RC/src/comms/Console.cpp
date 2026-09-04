@@ -148,6 +148,7 @@ void Console::buildFieldTable() {
         addField(pre, "homespeed",   Field::F32, &ms.homeSpeedDps);
         addField(pre, "hometimeout", Field::F32, &ms.homeTimeoutS);
         addField(pre, "homedist",    Field::F32, &ms.homeDistanceLimitDeg);
+        addField(pre, "homeoffset",  Field::F32, &ms.homeOffsetDeg);
         addField(pre, "cpr",         Field::I32, &ms.countsPerRev);
         addField(pre, "gearratio",   Field::F32, &ms.gearRatio);
         addField(pre, "velkp",       Field::F32, &ms.velKp);
@@ -302,7 +303,7 @@ void Console::cmdStatus() {
     printFaultNames(s.faultsLatched);
     Serial.println();
     Serial.printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
-    static const char* kHomePhases[] = {"idle", "release", "seek", "settle", "backoff", "done", "FAILED"};
+    static const char* kHomePhases[] = {"idle", "release", "seek", "settle", "offset", "done", "FAILED"};
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         Serial.printf("endstop m%u: %-7s | home: ", m + 1,
                       s.endstopTripped[m] ? "TRIPPED" : "open");

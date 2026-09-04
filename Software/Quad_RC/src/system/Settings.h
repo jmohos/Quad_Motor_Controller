@@ -34,6 +34,11 @@ struct MotorSettings {
     float    homeSpeedDps;         // creep speed toward endstop
     float    homeTimeoutS;         // abort homing after this long
     float    homeDistanceLimitDeg; // abort homing after this much travel
+    float    homeOffsetDeg;        // v5: after tripping the switch, advance
+                                   // this far back off it - THAT point becomes
+                                   // 0 deg, so commanding 0 never re-touches
+                                   // the switch. Must exceed the switch's
+                                   // release distance.
 
     // Rotation calibration. Counts per OUTPUT-shaft rev = countsPerRev x gearRatio.
     //   countsPerRev: encoder counts per MOTOR shaft rev = encoder PPR x 4 edges
@@ -93,5 +98,5 @@ public:
     static bool consumeFlashStall();
 
     static constexpr uint32_t kMagic   = 0x514D4332u;  // "QMC2"
-    static constexpr uint16_t kVersion = 4;   // v2/v3 blobs migrate in load()
+    static constexpr uint16_t kVersion = 5;   // v4 blobs migrate in load()
 };
