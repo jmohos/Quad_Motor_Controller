@@ -171,6 +171,13 @@ void Bts7960Channel::update(float dt) {
     // Endstop interlock: never drive further into a switch that is made.
     if (_blockSign != 0.0f && _rampVel * _blockSign > 0.0f) _rampVel = 0.0f;
 
+    // Runaway / lost-feedback supervision (see RoboclawChannel for why).
+    if (closedLoop) {
+        if (_follow.update(_rampVel, _velDps, dt)) Faults::raise(FAULT_POS_RUNAWAY);
+    } else {
+        _follow.reset();
+    }
+
     if (closedLoop) {
         _velPid.setGains(ms.velKp, ms.velKi, ms.velKd);
         _velPid.setOutputLimit(100.0f);
