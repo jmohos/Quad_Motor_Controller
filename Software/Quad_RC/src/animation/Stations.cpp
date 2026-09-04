@@ -1,69 +1,109 @@
 #include "Stations.h"
 
 // =============================================================================
+//  Editing guide
+//
+//  Each step names its fields, so a table reads as choreography:
+//
+//      .act      what each motor does this step: POSITION, VELOCITY, STOP,
+//                or NONE (leave it alone - it follows its idle policy)
+//      .deg      POSITION: absolute output-shaft DEGREES (clamped to the
+//                motor's travelmin..travelmax)
+//                VELOCITY: deg/s
+//      .speed    POSITION only: traverse rate in deg/s at 100 % intensity.
+//                0 = use that motor's configured traversevel
+//      .servoSet/.servoDeg   servos 3/4, absolute degrees
+//      .durationMs  how long this step lasts:
+//                     0             = until the motors arrive
+//                     n             = hold for n milliseconds
+//                     ANIM_FOREVER  = never advance (continuous motion)
+//
+//  Angles are what a figure actually does; the installer's travel limits act
+//  as the safety clamp. Show intensity scales speeds, never targets.
+// =============================================================================
+
+// =============================================================================
 //  Station 3 - Generator
 //  A stationary-bike prop: both wheels turn continuously at show speed.
-//  No position control needed, so this program works with encoder=none too.
+//  Velocity only, so this works with encoder = none as well.
 // =============================================================================
 static const AnimStep kGeneratorSteps[] = {
-    {   // single looping step - continuous rotation
-        {AnimAct::VELOCITY, AnimAct::VELOCITY},
-        {60.0f, 60.0f},              // deg/s at 100 % intensity
-        {0.0f, 0.0f},
-        {false, false}, {0.0f, 0.0f},
-        0xFFFFFFFF                   // never advances
-    },
+    {   .act      = {AnimAct::VELOCITY, AnimAct::VELOCITY},
+        .deg      = {60.0f, 60.0f},          // deg/s at 100 % intensity
+        .speed    = {0.0f, 0.0f},
+        .servoSet = {false, false},
+        .servoDeg = {0.0f, 0.0f},
+        .durationMs = ANIM_FOREVER },
 };
 
 // =============================================================================
 //  Station 6 - Robot
-//  Head (M1) and arms (M2) sweep between the ends of their travel in sync,
-//  pausing at each extreme. Servos mirror the swing around centre.
-//  (Ported from the pre-rewrite station handler, now expressed as data.)
+//  Head (M1) and arms (M2) sweep 0 -> 180 deg together, pausing at each end.
+//  Servos mirror the swing around centre.
 // =============================================================================
 static const AnimStep kRobotSteps[] = {
-    {   // sweep to the far end
-        {AnimAct::POSITION, AnimAct::POSITION},
-        {1.0f, 1.0f},
-        {180.0f, 180.0f},
-        {true, true}, {135.0f, 135.0f},
-        0                            // until both arrive
-    },
-    {   // hold
-        {AnimAct::STOP, AnimAct::STOP},
-        {0.0f, 0.0f}, {0.0f, 0.0f},
-        {false, false}, {0.0f, 0.0f},
-        1000
-    },
-    {   // sweep back to the home end
-        {AnimAct::POSITION, AnimAct::POSITION},
-        {0.0f, 0.0f},
-        {180.0f, 180.0f},
-        {true, true}, {45.0f, 45.0f},
-        0
-    },
-    {   // hold
-        {AnimAct::STOP, AnimAct::STOP},
-        {0.0f, 0.0f}, {0.0f, 0.0f},
-        {false, false}, {0.0f, 0.0f},
-        1000
-    },
+    {   .act      = {AnimAct::POSITION, AnimAct::POSITION},
+        .deg      = {180.0f, 180.0f},        // sweep out to 180 deg
+        .speed    = {45.0f, 45.0f},          // deg/s at 100 % intensity
+        .servoSet = {true, true},
+        .servoDeg = {135.0f, 135.0f},
+        .durationMs = 0 },                   // until both arrive
+
+    {   .act      = {AnimAct::STOP, AnimAct::STOP},
+        .deg      = {0.0f, 0.0f},
+        .speed    = {0.0f, 0.0f},
+        .servoSet = {false, false},
+        .servoDeg = {0.0f, 0.0f},
+        .durationMs = 1000 },                // hold 1 s
+
+    {   .act      = {AnimAct::POSITION, AnimAct::POSITION},
+        .deg      = {0.0f, 0.0f},            // sweep home to 0 deg
+        .speed    = {45.0f, 45.0f},
+        .servoSet = {true, true},
+        .servoDeg = {45.0f, 45.0f},
+        .durationMs = 0 },
+
+    {   .act      = {AnimAct::STOP, AnimAct::STOP},
+        .deg      = {0.0f, 0.0f},
+        .speed    = {0.0f, 0.0f},
+        .servoSet = {false, false},
+        .servoDeg = {0.0f, 0.0f},
+        .durationMs = 1000 },
 };
 
 // =============================================================================
 //  Station 7 - Meter
 //  A large analogue gauge: the needle (M1) sweeps up, holds, and falls back.
-//  M2 is unused and follows the idle policy.
+//  M2 is unused and follows its idle policy.
 // =============================================================================
 static const AnimStep kMeterSteps[] = {
-    {   {AnimAct::POSITION, AnimAct::NONE}, {1.0f, 0.0f}, {90.0f, 0.0f},
-        {false, false}, {0.0f, 0.0f}, 0 },
-    {   {AnimAct::STOP,     AnimAct::NONE}, {0.0f, 0.0f}, {0.0f, 0.0f},
-        {false, false}, {0.0f, 0.0f}, 2000 },
-    {   {AnimAct::POSITION, AnimAct::NONE}, {0.0f, 0.0f}, {45.0f, 0.0f},
-        {false, false}, {0.0f, 0.0f}, 0 },
-    {   {AnimAct::STOP,     AnimAct::NONE}, {0.0f, 0.0f}, {0.0f, 0.0f},
-        {false, false}, {0.0f, 0.0f}, 1500 },
+    {   .act      = {AnimAct::POSITION, AnimAct::NONE},
+        .deg      = {180.0f, 0.0f},          // needle to full scale
+        .speed    = {90.0f, 0.0f},           // fast deflection
+        .servoSet = {false, false},
+        .servoDeg = {0.0f, 0.0f},
+        .durationMs = 0 },
+
+    {   .act      = {AnimAct::STOP, AnimAct::NONE},
+        .deg      = {0.0f, 0.0f},
+        .speed    = {0.0f, 0.0f},
+        .servoSet = {false, false},
+        .servoDeg = {0.0f, 0.0f},
+        .durationMs = 2000 },                // hold at full scale
+
+    {   .act      = {AnimAct::POSITION, AnimAct::NONE},
+        .deg      = {0.0f, 0.0f},            // fall back to zero
+        .speed    = {45.0f, 0.0f},           // slower return
+        .servoSet = {false, false},
+        .servoDeg = {0.0f, 0.0f},
+        .durationMs = 0 },
+
+    {   .act      = {AnimAct::STOP, AnimAct::NONE},
+        .deg      = {0.0f, 0.0f},
+        .speed    = {0.0f, 0.0f},
+        .servoSet = {false, false},
+        .servoDeg = {0.0f, 0.0f},
+        .durationMs = 1500 },
 };
 
 // =============================================================================

@@ -273,14 +273,18 @@ adding a station is a table entry, not new code. Currently defined:
 | Station | Name | Motion |
 |---|---|---|
 | 3 | Generator | both motors rotate continuously at 60 deg/s |
-| 6 | Robot | both motors sweep end-to-end with a 1 s hold, servos mirror |
-| 7 | Meter | motor 1 sweeps up, holds 2 s, returns, holds 1.5 s |
+| 6 | Robot | both motors sweep 0 → 180° with a 1 s hold at each end, servos mirror |
+| 7 | Meter | motor 1 sweeps to 180°, holds 2 s, returns to 0°, holds 1.5 s |
 
-Two conventions make a program work on any mechanism:
+How a program is written:
 
-- **Position steps are a fraction of travel** (0.0 = `travelmin`,
-  1.0 = `travelmax`), so the same choreography fits a 90° figure or a 340°
-  one — the installer sets the limits, the program describes the motion.
+- **Position steps are absolute degrees** on the output shaft, and each
+  step names its own traverse speed in deg/s (0 = use the motor's
+  `traversevel`). Steps end either when the motors arrive (`durationMs 0`)
+  or after a fixed hold.
+- **Travel limits are the safety clamp.** A step is constrained to
+  `travelmin`..`travelmax`, so a program can never drive a figure past its
+  configured limits — set those to the mechanism's real range.
 - **Show intensity scales speed only.** Targets are always reached; dwell
   times are deliberately not scaled, so slowing a show stretches the moves
   but not the pauses.

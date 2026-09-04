@@ -27,11 +27,11 @@ uint8_t AnimationEngine::defaultIntensity() {
     return _prog ? _prog->defaultIntensity : 100;
 }
 
-// Travel fraction (0..1) -> absolute output-shaft degrees for this motor.
-static float fractionToDeg(uint8_t m, float frac) {
+// Programs give absolute degrees; the installer's travel limits are the
+// safety clamp, so a program can never drive a figure past them.
+static float clampToTravel(uint8_t m, float deg) {
     const MotorSettings& ms = Settings::d.motor[m];
-    frac = constrain(frac, 0.0f, 1.0f);
-    return ms.travelMinDeg + frac * (ms.travelMaxDeg - ms.travelMinDeg);
+    return constrain(deg, ms.travelMinDeg, ms.travelMaxDeg);
 }
 
 // Worst-case time for this step's moves, computed ONCE on entry. Computing
@@ -47,7 +47,7 @@ uint32_t AnimationEngine::arrivalTimeoutMs(const AnimStep& s, uint8_t intensity,
         const MotorSettings& ms = Settings::d.motor[m];
         float base = (s.speed[m] > 0.0f) ? s.speed[m] : ms.traverseVelDps;
         float vel  = max(kMinSpeedDps, base * scale);
-        float dist = fabsf(fractionToDeg(m, s.val[m]) - motors[m]->positionDeg());
+        float dist = fabsf(clampToTravel(m, s.deg[m]) - motors[m]->positionDeg());
         uint32_t est = (uint32_t)((dist / max(vel, 1.0f)) * 1000.0f * 2.0f)
                        + kArriveMarginMs;
         if (est > worst) worst = est;
@@ -67,12 +67,12 @@ void AnimationEngine::applyStep(const AnimStep& s, uint8_t intensity,
 
         switch (s.act[m]) {
         case AnimAct::VELOCITY:
-            ch->setVelocity(s.val[m] * scale);
+            ch->setVelocity(s.deg[m] * scale);
             motorDriven[m] = true;
             break;
 
         case AnimAct::POSITION: {
-            float targetDeg = fractionToDeg(m, s.val[m]);
+            float targetDeg = clampToTravel(m, s.deg[m]);
             // Intensity scales the traverse speed, not the destination.
             float base = (s.speed[m] > 0.0f) ? s.speed[m] : ms.traverseVelDps;
             float vel  = max(kMinSpeedDps, base * scale);
@@ -100,7 +100,7 @@ void AnimationEngine::applyStep(const AnimStep& s, uint8_t intensity,
 
 bool AnimationEngine::stepComplete(const AnimStep& s, uint32_t nowMs,
                                    MotorChannel* const* motors) {
-    if (s.durationMs == 0xFFFFFFFF) return false;          // holds forever
+    if (s.durationMs == ANIM_FOREVER) return false;        // continuous motion
     if (s.durationMs > 0) return (nowMs - _stepStartMs) >= s.durationMs;
 
     // Arrival-driven step: every commanded position motor must be in
@@ -113,7 +113,7 @@ bool AnimationEngine::stepComplete(const AnimStep& s, uint32_t nowMs,
         // A motor with no feedback cannot report arrival - it runs on the
         // deadline alone rather than blocking the step forever.
         if (Settings::d.motor[m].encoderType == (uint8_t)EncoderType::NONE) continue;
-        float targetDeg = fractionToDeg(m, s.val[m]);
+        float targetDeg = clampToTravel(m, s.deg[m]);
         if (fabsf(motors[m]->positionDeg() - targetDeg) > kArriveTolDeg) return false;
     }
     return true;
