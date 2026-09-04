@@ -244,6 +244,9 @@ void loop1() {
         s.endstopTripped[m] = g_endstop[m].tripped();
         s.homePhase[m] = (uint8_t)Homing::phase(m);
         s.homed[m]     = Homing::homed(m);
+        s.homeEligible[m] =
+            Settings::d.motor[m].homeOnStart &&
+            Settings::d.motor[m].endstopType == (uint8_t)EndstopType::LIMIT_SWITCH;
         MotorChannel* ch = g_motor[m];
         if (!ch) continue;
         MotorSnap& msn = s.motor[m];

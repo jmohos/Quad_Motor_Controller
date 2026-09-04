@@ -267,12 +267,19 @@ void Console::cmdStatus() {
     Serial.printf("faults    : active 0x%04lx latched 0x%04lx (see 'faults')\r\n",
                   (unsigned long)s.faultsActive, (unsigned long)s.faultsLatched);
     Serial.printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
-    static const char* kHomePhases[] = {"-", "release", "seek", "settle", "backoff", "done", "FAILED"};
+    static const char* kHomePhases[] = {"idle", "release", "seek", "settle", "backoff", "done", "FAILED"};
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-        Serial.printf("endstop m%u: %-7s | home: %s%s\r\n", m + 1,
-                      s.endstopTripped[m] ? "TRIPPED" : "open",
-                      kHomePhases[s.homePhase[m] < 7 ? s.homePhase[m] : 0],
-                      s.homed[m] ? " (homed)" : "");
+        Serial.printf("endstop m%u: %-7s | home: ", m + 1,
+                      s.endstopTripped[m] ? "TRIPPED" : "open");
+        if (!s.homeEligible[m]) {
+            // Distinguish "not configured to home" from "configured but idle" -
+            // the usual reason homing appears not to run at boot.
+            Serial.printf("not configured (needs m%u.endstop=switch + m%u.homeonstart=on)\r\n",
+                          m + 1, m + 1);
+        } else {
+            Serial.printf("%s%s\r\n", kHomePhases[s.homePhase[m] < 7 ? s.homePhase[m] : 0],
+                          s.homed[m] ? " (homed)" : "");
+        }
     }
     Serial.printf("ctrl loop : tick %lu, worst %luus of %lums budget\r\n",
                   (unsigned long)s.tick, (unsigned long)s.loopMaxUs,
