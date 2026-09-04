@@ -37,9 +37,11 @@ public:
     static uint8_t     defaultIntensity();
 
 private:
-    static void applyStep(const AnimStep& s, uint8_t intensity, uint32_t nowMs,
+    static void applyStep(const AnimStep& s, uint8_t intensity,
                           MotorChannel* const* motors, ServoChannel* servos,
                           bool* motorDriven);
+    static uint32_t arrivalTimeoutMs(const AnimStep& s, uint8_t intensity,
+                                     MotorChannel* const* motors);
     static bool stepComplete(const AnimStep& s, uint32_t nowMs,
                              MotorChannel* const* motors);
     static void advance(uint32_t nowMs);

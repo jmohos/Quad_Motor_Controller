@@ -87,16 +87,23 @@ void setup1() {
     // Construct the board personality from NVM (plan D1/D2).
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         g_endstop[m].begin(Board::ENDSTOP[m]);
-        if (Settings::d.motor[m].motorType == (uint8_t)MotorType::ROBOCLAW) {
+        switch ((MotorType)Settings::d.motor[m].motorType) {
+        case MotorType::ROBOCLAW:
             g_motor[m]   = (m == 0) ? (MotorChannel*)&g_rcChannel0
                                     : (MotorChannel*)&g_rcChannel1;
             g_backend[m] = BACKEND_ROBOCLAW;
-        } else {
+            break;
+        case MotorType::BTS7960:
             g_motor[m]   = (m == 0) ? (MotorChannel*)&g_btsChannel0
                                     : (MotorChannel*)&g_btsChannel1;
             g_backend[m] = BACKEND_BTS7960;
+            break;
+        default:                      // NONE - channel not fitted
+            g_motor[m]   = nullptr;
+            g_backend[m] = BACKEND_NONE;
+            break;
         }
-        g_motor[m]->begin();
+        if (g_motor[m]) g_motor[m]->begin();
     }
     for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
         g_servo[v].begin(v, Board::SERVO[v]);
