@@ -512,6 +512,33 @@ the motor leads, and consider bulk capacitance at the Roboclaw's B+.
 If lockups recur, a future board revision could put the Roboclaw's power
 under firmware control so a station can recover itself unattended.
 
+**A motor runs away at full speed when commanded a slow move**, and
+`faults` shows `MOTOR RUNAWAY`.
+
+The Roboclaw closes the velocity loop from that channel's encoder. With no
+counts arriving — encoder unplugged, wired to the other channel's input —
+or with counts running backwards relative to the motor, the velocity error
+never shrinks: the PID winds up and drives to full output, so a 10 deg/s
+creep becomes a full-speed runaway. The firmware now stops the motor when a
+command is not being followed, but the wiring still has to be fixed.
+
+Diagnose it **open loop**, which bypasses the velocity PID and cannot run
+away:
+
+1. `manual on`, then `jog m2 duty 5`.
+2. Watch `enc` for that motor in `mot`.
+   - Not changing → the encoder is not reaching the Roboclaw's input for
+     this channel. Check the encoder plug and that M1's encoder is on the
+     M1 input, M2's on M2 (the silkscreen on some Roboclaw units has the
+     encoder channels swapped — verify by turning one shaft by hand and
+     seeing which count moves).
+   - Counting **down** under positive duty → feedback is inverted. Swap
+     that encoder's A/B leads, or swap the motor leads.
+3. `jog m2 stop`, then retry closed loop with `jog m2 vel 10`.
+
+This is exactly what step 2 of the dual-motor bring-up order checks, and
+why polarity is verified open loop before homing is enabled.
+
 **Motors hum or creep when idle.** Set `cfg set mN.idle coast` (the
 default) so an uncommanded motor is fully released; `hold` servos it to
 zero speed and is only for axes that must not backdrive.

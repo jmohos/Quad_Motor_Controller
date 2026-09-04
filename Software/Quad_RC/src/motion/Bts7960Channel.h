@@ -21,6 +21,7 @@
 //  mapped straight to duty against maxVelDps and position commands are
 //  refused (there is no reference to servo to).
 // =============================================================================
+#include "FollowMonitor.h"
 #include "MotorChannel.h"
 #include "Pid.h"
 #include "../drivers/As5600.h"
@@ -74,4 +75,5 @@ private:
     As5600  _enc;
     Pid     _velPid;
     Pid     _posPid;
+    FollowMonitor _follow;
 };

@@ -17,7 +17,7 @@ const char* Faults::name(FaultBit b) {
         "HOME DIST M2",     // FAULT_HOME_DIST_M2
         "ENDSTOP M1",       // FAULT_ENDSTOP_HIT_M1
         "ENDSTOP M2",       // FAULT_ENDSTOP_HIT_M2
-        "POS RUNAWAY",      // FAULT_POS_RUNAWAY
+        "MOTOR RUNAWAY",    // FAULT_POS_RUNAWAY - not following its command
         "ANIMCOM ERRS",     // FAULT_ANIMCOM_ERRORS
         "LOOP OVERRUN",     // FAULT_LOOP_OVERRUN
     };

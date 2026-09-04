@@ -153,6 +153,17 @@ void RoboclawChannel::update(float dt) {
     // Endstop interlock: never drive further into a switch that is made.
     if (_blockSign != 0.0f && _rampVel * _blockSign > 0.0f) _rampVel = 0.0f;
 
+    // Runaway / lost-feedback supervision. The Roboclaw closes the velocity
+    // loop from its own encoder, so a missing or reversed encoder makes it
+    // wind up to full output on a slow command - this is what stops that.
+    if (ms.encoderType != (uint8_t)EncoderType::NONE) {
+        if (_follow.update(_rampVel, _velDps, dt)) {
+            Faults::raise(FAULT_POS_RUNAWAY);
+        }
+    } else {
+        _follow.reset();
+    }
+
     float qpps = _rampVel * countsPerDeg() * signf();
     float lim  = (float)ms.velMaxQpps;
     _outQpps = (int32_t)constrain(qpps, -lim, lim);

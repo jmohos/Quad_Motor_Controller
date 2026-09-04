@@ -19,6 +19,7 @@
 //    FAULT_RC_STATUS - error bits in the Roboclaw status register
 //    FAULT_RC_ESTOP  - Roboclaw reports its E-stop input active
 // =============================================================================
+#include "FollowMonitor.h"
 #include "MotorChannel.h"
 #include "Pid.h"
 #include "../board/Board.h"
@@ -80,7 +81,8 @@ private:
     int32_t     _counts = 0;
     int32_t     _outQpps = 0;                // last computed drive value
     int16_t     _outDuty = 0;
-    Pid         _posPid;
+    Pid           _posPid;
+    FollowMonitor _follow;
 
     // shared bus state
     static RoboClawDriver   _rc;
