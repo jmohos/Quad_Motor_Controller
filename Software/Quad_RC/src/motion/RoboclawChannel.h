@@ -61,6 +61,7 @@ public:
     static uint32_t lastErrStatus() { return _lastErrStatus; }  // reg at last RC_STATUS raise
     static uint16_t battMv(bool& valid)    { valid = _battValid;   return _batt; }
     static uint32_t errCount();
+    static uint32_t rxBytes();
     static void getVersion(char* buf, uint8_t len);
 
 private:

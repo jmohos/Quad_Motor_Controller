@@ -28,6 +28,7 @@ bool RoboClawDriver::_readBytes(uint8_t* buf, uint8_t n) {
             if ((int32_t)(micros() - _txDeadlineUs) > 0) return false;
         }
         buf[i] = (uint8_t)_uart->read();
+        _rxBytes++;
     }
     return true;
 }
@@ -55,7 +56,7 @@ bool RoboClawDriver::_ack() {
 
 void RoboClawDriver::_flush() {
     // Drain whatever is stale right now; do not wait around for more.
-    while (_uart->available()) _uart->read();
+    while (_uart->available()) { _uart->read(); _rxBytes++; }
     // Every transaction begins with _flush() - arm its reply deadline here.
     _txDeadlineUs = micros() + Board::ROBOCLAW_REPLY_TIMEOUT_MS * 1000u;
 }

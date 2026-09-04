@@ -328,6 +328,10 @@ uint32_t RoboclawChannel::errCount() {
     return _rc.errorCount();
 }
 
+uint32_t RoboclawChannel::rxBytes() {
+    return _rc.rxByteCount();
+}
+
 void RoboclawChannel::getVersion(char* buf, uint8_t len) {
     strncpy(buf, _version, len - 1);
     buf[len - 1] = '\0';
