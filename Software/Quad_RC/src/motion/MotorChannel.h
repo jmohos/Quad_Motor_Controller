@@ -34,6 +34,15 @@ public:
     // engine stages per-step speeds through this). 0 restores the motor's
     // configured traverseVelDps. Never writes to Settings.
     virtual void setTraverseSpeed(float dps) = 0;
+
+    // Hard directional interlock, re-asserted every control tick: while an
+    // endstop is made, motion further INTO it is refused no matter what
+    // commanded it - homing, a jog, an animation step or a remote command.
+    // sign > 0 blocks positive motion, < 0 blocks negative, 0 clears.
+    // This is deliberately below every policy layer: a mechanism must not
+    // depend on a state machine behaving correctly to avoid being driven
+    // into its own hard stop.
+    virtual void blockDirection(float sign) = 0;
     virtual void stop() = 0;
     virtual void coast() = 0;
 
