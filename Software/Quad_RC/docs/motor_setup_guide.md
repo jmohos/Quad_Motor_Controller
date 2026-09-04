@@ -9,8 +9,6 @@ monitor; the prompt appears whenever you connect). Settings live in RAM until
 `cfg save` writes them to flash. `cfg show` lists everything; `cfg show m1`
 filters one group.
 
-> **Status note:** homing (step 7) executes from firmware Phase 4 onward; the
-> settings can be entered now. Servo channels run from Phase 6.
 
 ---
 
@@ -201,42 +199,80 @@ Roboclaw halts in hardware). Replug, `fault ack` to recover.
 
 ---
 
-## Worked example: wheelchair motor on M1
+## Worked example: station 6, wheelchair motor on M1
 
-400 PPR quadrature encoder, 21.5:1 gearbox, home switch at the most-CCW end
-of travel, Motion Studio velocity autotune results included:
+A bench-verified configuration: one wheelchair motor on a Roboclaw (400 PPR
+quadrature encoder, 21.5:1 gearbox, home switch at the most-CCW end of
+travel), no second high-power motor fitted, running the station 6 Robot
+program.
 
 ```
-# Rotation calibration (400 PPR x 4 edges; 21.5:1 gearbox -> 34400 counts/rev)
+# --- board identity -------------------------------------------------------
+cfg set station 6               # runs the Robot program
+cfg set rcaddr 128
+cfg set autorun off             # do not self-start when the master is silent
+
+# --- motor 1: rotation calibration ---------------------------------------
+# 400 PPR x 4 edges = 1600 counts/motor rev; 21.5:1 -> 34400 counts/output rev
+cfg set m1.type roboclaw
+cfg set m1.encoder quad
 cfg set m1.cpr 1600
 cfg set m1.gearratio 21.5
+cfg set m1.invert off
 
-# Velocity PID (from Motion Studio autotune - pushed to Roboclaw at boot)
+# --- motor 1: velocity PID (Motion Studio autotune, pushed at boot) -------
 cfg set m1.velkp 2.08748
 cfg set m1.velki 0.26935
 cfg set m1.velkd 0
-cfg set m1.velmaxqpps 8600
+cfg set m1.velmaxqpps 8600      # measured free-run speed
 
-# Motion shaping (free-run top speed is ~90 deg/s at 8600 QPPS)
+# --- motor 1: motion shaping (free-run is ~90 deg/s at 8600 QPPS) --------
 cfg set m1.accel 150            # deg/s^2 ramp
-cfg set m1.maxvel 85            # clamp just under free-run
+cfg set m1.maxvel 85            # absolute clamp, just under free-run
+cfg set m1.traversevel 10       # default speed for manual position jogs
+cfg set m1.idle coast           # fully released when not commanded
+cfg set m1.jog vel
 
-# Homing / travel
+# --- motor 1: position loop ----------------------------------------------
+cfg set m1.poskp 3.0
+cfg set m1.poski 0
+cfg set m1.poskd 0
+
+# --- motor 1: homing and travel ------------------------------------------
 cfg set m1.endstop switch
 cfg set m1.homeonstart on
 cfg set m1.homedir ccw          # seek reverse, toward lower counts
-cfg set m1.homespeed 30         # deg/s creep
-cfg set m1.hometimeout 20       # seconds
-cfg set m1.homedist 400         # deg - beyond full travel, with margin
-cfg set m1.travelmin 3          # deg - normal moves stay off the switch
-cfg set m1.travelmax 355        # adjust to the mechanism's real upper limit
+cfg set m1.homespeed 10         # gentle approach - softens switch impact
+cfg set m1.hometimeout 60       # must cover homedist / homespeed
+cfg set m1.homedist 400         # abort limit, beyond full travel
+cfg set m1.homeoffset 10        # advance this far off the switch, then zero
+cfg set m1.travelmin 3          # deg
+cfg set m1.travelmax 190        # the mechanism's real upper limit
+
+# --- motor 2: not fitted --------------------------------------------------
+cfg set m2.type none            # no driver, no bus traffic, programs skip it
 
 cfg save
 ```
 
-Sanity numbers this implies: 34400 counts/output rev = 95.56 counts/deg;
-velmaxqpps 8600 = a free-run top speed of ~90 output-deg/s (~15 output RPM);
-homespeed 30 deg/s = ~2867 QPPS at the Roboclaw.
+Sanity numbers this implies:
+
+- 34400 counts per output rev = **95.56 counts/deg**
+- `velmaxqpps 8600` = a free-run top speed of **~90 deg/s** (~15 output RPM),
+  which is why `maxvel` is 85 and the Robot program's 45 deg/s steps run
+  comfortably within it
+- `homespeed 10` deg/s = ~956 QPPS at the Roboclaw, and a worst-case home of
+  190° therefore takes ~19 s — hence `hometimeout 60`
+- After homing, 0° sits 10° clear of the switch, so the Robot program's
+  return to 0° cannot re-trigger it
+
+Two settings that must be kept consistent with each other on any board:
+
+| If you change… | Also check… |
+|---|---|
+| `homespeed` (down) | `hometimeout` — it must exceed `homedist / homespeed`; the console warns if it doesn't |
+| `homeoffset` | must be larger than the distance your switch needs to release |
+| `travelmax` | it is the safety clamp for every animation step and remote command |
 
 ## BTS7960 configuration
 
@@ -326,8 +362,12 @@ anim                     show program, step, link, servos
 sim anim run 100         start the program as if the master commanded it
 sim anim run 50          same choreography at half speed
 sim anim stop            stop
+sim anim off             release the override back to the master
 sim link on|off          force REMOTE / allow LOCAL fallback
 ```
+
+A `sim anim` command takes an override so a live master's own show state
+cannot immediately overwrite it; `sim anim off` hands control back.
 
 ## Troubleshooting
 
@@ -382,16 +422,17 @@ faulted first.
 
 | Key | Unit / values | Meaning |
 |---|---|---|
-| `station` | 1–254 | AnimCom RS485 station ID |
+| `station` | 1–254 | AnimCom RS485 station ID; selects the animation program |
 | `rcaddr` | 128 default | Roboclaw packet-serial address |
-| `mN.type` | roboclaw, bts7960 | drive electronics for this motor |
+| `autorun` | off, on | off = stay as last commanded when the master is silent; on = perform locally |
+| `mN.type` | roboclaw, bts7960, none | drive electronics, or `none` if no motor is fitted |
 | `mN.encoder` | quad, as5600, none | feedback source |
 | `mN.endstop` | none, switch | homing/limit switch fitted |
 | `mN.cpr` | counts | encoder PPR × 4, per motor shaft rev |
 | `mN.gearratio` | ratio | motor revs per output rev |
 | `mN.invert` | off, on | flip logical direction (command + feedback) |
 | `mN.idle` | coast, hold | behavior when nothing commands the motor |
-| `mN.velkp/ki/kd` | float | Roboclaw velocity PID (pushed at boot) |
+| `mN.velkp/ki/kd` | float | velocity PID — Roboclaw's own gains (pushed at boot) on `roboclaw`, Pico gains on `bts7960` |
 | `mN.velmaxqpps` | QPPS | free-run speed from autotune (scales PID) |
 | `mN.poskp/ki/kd` | float | Pico position outer-loop PID |
 | `mN.travelmin/max` | deg | position-command clamp |
@@ -399,11 +440,12 @@ faulted first.
 | `mN.accel` | deg/s² | accel/decel ramp on all velocity commands |
 | `mN.maxvel` | deg/s | absolute speed clamp |
 | `mN.jog` | duty, vel, pos | manual-mode knob behavior |
-| `mN.homeonstart` | off, on | home during startup (Phase 4) |
+| `mN.homeonstart` | off, on | home this motor during startup |
 | `mN.homedir` | cw, ccw | homing seek direction |
 | `mN.homespeed` | deg/s | homing creep speed |
 | `mN.hometimeout` | s | homing abort limit |
 | `mN.homedist` | deg | homing travel abort limit |
+| `mN.homeoffset` | deg | advance this far off the switch after tripping; that point becomes 0° |
 | `sN.min/max` | deg | servo command clamp (s3, s4) |
 | `sN.startup` | deg | servo startup position |
 | `sN.slew` | deg/s | servo max slew rate |
