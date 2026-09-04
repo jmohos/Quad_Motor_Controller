@@ -246,7 +246,7 @@ void Console::cmdHelp() {
     Serial.println("home                      re-home motors with endstop switches");
     Serial.println("anim                      station program, show state, RS485 link");
     Serial.println("sim link on|off           force master link online (bench)");
-    Serial.println("sim anim run|stop [pct]   inject a show command (bench)");
+    Serial.println("sim anim run|stop|off [pct]  inject/release a show command (bench)");
     Serial.println("estop                     show E-stop line (state machine owns it)");
     Serial.println("ver | reboot");
 }
@@ -473,6 +473,11 @@ static const char* animStateName(uint8_t s) {
 
 void Console::cmdAnim() {
     Snapshot s = SharedState::read();
+    // System state first: nothing below matters if the machine is not in an
+    // operating state, and that is the usual reason for "no motion".
+    Serial.printf("state     : %s%s\r\n", sysStateName(s.state),
+                  (s.state == SysState::FAULT)
+                      ? "  <- motors coast until 'fault ack'" : "");
     Serial.printf("station   : %u (%s)\r\n", Settings::d.stationId,
                   AnimationEngine::programName());
     if (!AnimationEngine::hasProgram()) {
@@ -487,8 +492,10 @@ void Console::cmdAnim() {
         Serial.printf("program   : step %u/%u\r\n",
                       s.animStep + 1, s.animSteps);
     }
-    Serial.printf("show      : %s intensity %u%%\r\n",
-                  animStateName(s.animState), s.animIntensity);
+    Serial.printf("show      : %s intensity %u%%%s\r\n",
+                  animStateName(s.animState), s.animIntensity,
+                  AnimComSlave::controlSimulated()
+                      ? "  [bench override - 'sim anim off' to release]" : "");
     Serial.printf("link      : %s%s | rx %lu frames, crc errs %lu, seq gaps %lu\r\n",
                   s.linkOnline ? "ONLINE" : "offline (running locally)",
                   AnimComSlave::linkSimulated() ? " [simulated]" : "",
@@ -510,13 +517,28 @@ void Console::cmdSim(int argc, char** argv) {
     }
     if (argc >= 3 && strcasecmp(argv[1], "anim") == 0) {
         uint8_t intensity = (argc >= 4) ? (uint8_t)atoi(argv[3]) : 100;
+        if (strcasecmp(argv[2], "off") == 0) {
+            AnimComSlave::releaseControl();
+            Serial.println("sim: released - the master's own show commands apply again");
+            return;
+        }
         if      (strcasecmp(argv[2], "run")  == 0) { AnimComSlave::simulateControl(ANIMCOM_STATE_RUN_AUTO, 0, intensity); Serial.printf("sim: RUN at %u%%\r\n", intensity); }
         else if (strcasecmp(argv[2], "stop") == 0) { AnimComSlave::simulateControl(ANIMCOM_STATE_STOP, 0, intensity);     Serial.println("sim: STOP"); }
-        else Serial.println("usage: sim anim run|stop [intensity]");
+        else { Serial.println("usage: sim anim run|stop|off [intensity]"); return; }
+
+        // The show state only produces motion from an operating state - say
+        // so rather than letting the operator watch a motionless motor.
+        SysState st = StateMachine::state();
+        if (st != SysState::ONLINE_REMOTE_OP && st != SysState::OFFLINE_LOCAL_OP) {
+            Serial.printf("note: state is %s - no motion until it reaches REMOTE/LOCAL%s\r\n",
+                          sysStateName(st),
+                          (st == SysState::FAULT) ? " (try 'fault ack')" : "");
+        }
         return;
     }
-    Serial.println("usage: sim link on|off        force the master link online for bench tests");
-    Serial.println("       sim anim run|stop [pct]  inject a show command as if from the master");
+    Serial.println("usage: sim link on|off          force the master link online for bench tests");
+    Serial.println("       sim anim run|stop [pct]  inject a show command (overrides the master)");
+    Serial.println("       sim anim off             release the override back to the master");
 }
 
 void Console::cmdEstop(int argc, char** argv) {

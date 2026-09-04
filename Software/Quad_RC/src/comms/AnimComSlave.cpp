@@ -11,6 +11,7 @@ uint8_t  AnimComSlave::_crcHi = 0;
 uint8_t  AnimComSlave::_lastSeq = 0;
 bool     AnimComSlave::_firstFrame = true;
 bool     AnimComSlave::_simLink = false;
+bool     AnimComSlave::_simControl = false;
 uint32_t AnimComSlave::_errWindowMs = 0;
 uint8_t  AnimComSlave::_errWindowCount = 0;
 
@@ -48,10 +49,15 @@ void AnimComSlave::poll() {
 }
 
 void AnimComSlave::simulateControl(uint8_t state, uint8_t pattern, uint8_t intensity) {
+    _simControl = true;
     _show.state = state;
     _show.pattern = pattern;
     _show.intensity = intensity;
     republish();
+}
+
+void AnimComSlave::releaseControl() {
+    _simControl = false;   // real CONTROL_STATE frames take over again
 }
 
 void AnimComSlave::processByte(uint8_t b) {
@@ -150,6 +156,7 @@ void AnimComSlave::dispatchFrame() {
 
     case ANIMCOM_MSG_CONTROL_STATE:
         if (_frame.payload_len < 3) break;
+        if (_simControl) break;      // bench override owns the show state
         _show.state     = _frame.payload[0];
         _show.pattern   = _frame.payload[1];
         _show.intensity = _frame.payload[2];
