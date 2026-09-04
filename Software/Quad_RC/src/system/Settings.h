@@ -13,7 +13,9 @@
 #include "../board/Board.h"
 
 // Enum values are stored in NVM as uint8_t - append only, never renumber.
-enum class MotorType   : uint8_t { ROBOCLAW = 0, BTS7960 = 1 };
+// NONE = no motor fitted on this channel: no driver is created, no bus
+// traffic is generated, and animation programs skip it entirely.
+enum class MotorType   : uint8_t { ROBOCLAW = 0, BTS7960 = 1, NONE = 2 };
 enum class EncoderType : uint8_t { NONE = 0, QUADRATURE = 1, AS5600 = 2 };
 enum class EndstopType : uint8_t { NONE = 0, LIMIT_SWITCH = 1 };
 enum class HomeDir     : uint8_t { CW = 0, CCW = 1 };

@@ -34,13 +34,31 @@ static float fractionToDeg(uint8_t m, float frac) {
     return ms.travelMinDeg + frac * (ms.travelMaxDeg - ms.travelMinDeg);
 }
 
+// Worst-case time for this step's moves, computed ONCE on entry. Computing
+// it every tick (as this did originally) slides the deadline forward
+// forever, so a motor that can never arrive - one with no mechanism fitted,
+// or a stalled axis - hangs the whole program instead of timing out.
+uint32_t AnimationEngine::arrivalTimeoutMs(const AnimStep& s, uint8_t intensity,
+                                           MotorChannel* const* motors) {
+    float scale = (float)intensity * 0.01f;
+    uint32_t worst = 0;
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        if (s.act[m] != AnimAct::POSITION || !motors[m]) continue;
+        const MotorSettings& ms = Settings::d.motor[m];
+        float base = (s.speed[m] > 0.0f) ? s.speed[m] : ms.traverseVelDps;
+        float vel  = max(kMinSpeedDps, base * scale);
+        float dist = fabsf(fractionToDeg(m, s.val[m]) - motors[m]->positionDeg());
+        uint32_t est = (uint32_t)((dist / max(vel, 1.0f)) * 1000.0f * 2.0f)
+                       + kArriveMarginMs;
+        if (est > worst) worst = est;
+    }
+    return worst ? worst : kArriveMarginMs;
+}
+
 void AnimationEngine::applyStep(const AnimStep& s, uint8_t intensity,
-                                uint32_t nowMs,
                                 MotorChannel* const* motors,
                                 ServoChannel* servos, bool* motorDriven) {
     float scale = (float)intensity * 0.01f;
-
-    uint32_t worstArrivalMs = 0;
 
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         MotorChannel* ch = motors[m];
@@ -61,11 +79,6 @@ void AnimationEngine::applyStep(const AnimStep& s, uint8_t intensity,
             ch->setTraverseSpeed(vel);       // transient; never touches NVM
             ch->setPosition(targetDeg);
             motorDriven[m] = true;
-
-            float dist = fabsf(targetDeg - ch->positionDeg());
-            uint32_t est = (uint32_t)((dist / max(vel, 1.0f)) * 1000.0f * 2.0f)
-                           + kArriveMarginMs;
-            if (est > worstArrivalMs) worstArrivalMs = est;
             break;
         }
 
@@ -83,10 +96,6 @@ void AnimationEngine::applyStep(const AnimStep& s, uint8_t intensity,
     for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
         if (s.servoSet[v]) servos[v].setTarget(s.servoDeg[v]);
     }
-
-    if (s.durationMs == 0) {
-        _stepDeadlineMs = nowMs + worstArrivalMs;
-    }
 }
 
 bool AnimationEngine::stepComplete(const AnimStep& s, uint32_t nowMs,
@@ -101,6 +110,9 @@ bool AnimationEngine::stepComplete(const AnimStep& s, uint32_t nowMs,
 
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         if (s.act[m] != AnimAct::POSITION || !motors[m]) continue;
+        // A motor with no feedback cannot report arrival - it runs on the
+        // deadline alone rather than blocking the step forever.
+        if (Settings::d.motor[m].encoderType == (uint8_t)EncoderType::NONE) continue;
         float targetDeg = fractionToDeg(m, s.val[m]);
         if (fabsf(motors[m]->positionDeg() - targetDeg) > kArriveTolDeg) return false;
     }
@@ -155,11 +167,13 @@ void AnimationEngine::update(float dt, uint32_t nowMs,
     if (!_stepEntered) {
         _stepStartMs = nowMs;
         _stepEntered = true;
-        applyStep(s, show.intensity, nowMs, motors, servos, motorDriven);
+        // Deadline is fixed on entry - see arrivalTimeoutMs().
+        _stepDeadlineMs = nowMs + arrivalTimeoutMs(s, show.intensity, motors);
+        applyStep(s, show.intensity, motors, servos, motorDriven);
     } else {
         // Re-assert continuously: channels are level-driven, and intensity
         // changes from the master take effect mid-step.
-        applyStep(s, show.intensity, nowMs, motors, servos, motorDriven);
+        applyStep(s, show.intensity, motors, servos, motorDriven);
         if (stepComplete(s, nowMs, motors)) advance(nowMs);
     }
 }

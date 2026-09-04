@@ -21,7 +21,7 @@
 // ---------------------------------------------------------------------------
 namespace {
 
-const char* kMotorTypeNames[]   = {"roboclaw", "bts7960"};
+const char* kMotorTypeNames[]   = {"roboclaw", "bts7960", "none"};
 const char* kEncoderTypeNames[] = {"none", "quad", "as5600"};
 const char* kEndstopTypeNames[] = {"none", "switch"};
 const char* kHomeDirNames[]     = {"cw", "ccw"};
@@ -137,7 +137,7 @@ void Console::buildFieldTable() {
         char pre[4];
         snprintf(pre, sizeof(pre), "m%u.", m + 1);
         MotorSettings& ms = Settings::d.motor[m];
-        addField(pre, "type",        Field::EN,  &ms.motorType,   kMotorTypeNames,   2);
+        addField(pre, "type",        Field::EN,  &ms.motorType,   kMotorTypeNames,   3);
         addField(pre, "encoder",     Field::EN,  &ms.encoderType, kEncoderTypeNames, 3);
         addField(pre, "endstop",     Field::EN,  &ms.endstopType, kEndstopTypeNames, 2);
         addField(pre, "homeonstart", Field::EN,  &ms.homeOnStart, kBoolNames, 2);
