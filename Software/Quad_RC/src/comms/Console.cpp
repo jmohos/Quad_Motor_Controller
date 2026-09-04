@@ -93,6 +93,18 @@ const char* g_fwVer  = "";
 
 static const char* animStateName(uint8_t s);
 
+// Print active fault bits by name. Operators should never have to decode a
+// hex mask to find out why the machine stopped.
+static void printFaultNames(uint32_t mask) {
+    if (!mask) { Serial.print("none"); return; }
+    bool first = true;
+    for (uint8_t b = 0; b < FAULT_COUNT; b++) {
+        if (!(mask & (1u << b))) continue;
+        Serial.printf("%s%s", first ? "" : ", ", Faults::name((FaultBit)b));
+        first = false;
+    }
+}
+
 // ---------------------------------------------------------------------------
 
 void Console::buildFieldTable() {
@@ -264,8 +276,11 @@ void Console::cmdStatus() {
                   animStateName(s.animState), s.animIntensity,
                   AnimationEngine::programName(),
                   s.animStep + 1, s.animSteps);
-    Serial.printf("faults    : active 0x%04lx latched 0x%04lx (see 'faults')\r\n",
-                  (unsigned long)s.faultsActive, (unsigned long)s.faultsLatched);
+    Serial.print("faults    : active ");
+    printFaultNames(s.faultsActive);
+    Serial.print(" | latched ");
+    printFaultNames(s.faultsLatched);
+    Serial.println();
     Serial.printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
     static const char* kHomePhases[] = {"idle", "release", "seek", "settle", "backoff", "done", "FAILED"};
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
@@ -491,9 +506,14 @@ void Console::cmdAnim() {
     Snapshot s = SharedState::read();
     // System state first: nothing below matters if the machine is not in an
     // operating state, and that is the usual reason for "no motion".
-    Serial.printf("state     : %s%s\r\n", sysStateName(s.state),
-                  (s.state == SysState::FAULT)
-                      ? "  <- motors coast until 'fault ack'" : "");
+    Serial.printf("state     : %s", sysStateName(s.state));
+    if (s.state == SysState::FAULT) {
+        Serial.print("  <- ");
+        printFaultNames(s.faultsActive ? s.faultsActive : s.faultsLatched);
+        Serial.print(s.faultsActive ? " (active) - fix, then 'fault ack'"
+                                    : " (cleared) - 'fault ack' to resume");
+    }
+    Serial.println();
     Serial.printf("station   : %u (%s)\r\n", Settings::d.stationId,
                   AnimationEngine::programName());
     if (!AnimationEngine::hasProgram()) {
