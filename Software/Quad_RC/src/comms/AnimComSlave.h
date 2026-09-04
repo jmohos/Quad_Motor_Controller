@@ -25,10 +25,15 @@ public:
     static void begin();
     static void poll();                       // call every core 0 loop pass
 
-    // Bench-test overrides, used when no animation controller is present.
+    // Bench-test overrides. While a control override is active, incoming
+    // CONTROL_STATE frames are still counted as link activity but no longer
+    // change the show state - otherwise a live master (which sends its own
+    // state continuously) overwrites the injected command within a frame.
     static void simulateLink(bool online)  { _simLink = online; }
     static void simulateControl(uint8_t state, uint8_t pattern, uint8_t intensity);
-    static bool linkSimulated() { return _simLink; }
+    static void releaseControl();
+    static bool linkSimulated()    { return _simLink; }
+    static bool controlSimulated() { return _simControl; }
 
 private:
     static void processByte(uint8_t b);
@@ -48,6 +53,7 @@ private:
     static uint8_t       _lastSeq;
     static bool          _firstFrame;
     static bool          _simLink;
+    static bool          _simControl;
     static uint32_t      _errWindowMs;
     static uint8_t       _errWindowCount;
 };
