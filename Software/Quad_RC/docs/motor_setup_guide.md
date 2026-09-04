@@ -296,59 +296,65 @@ On the board, motor 2's home switch goes to **GPIO11** (motor 1 uses GPIO10).
 
 ### Motor 2 configuration
 
-```
-Paste this as-is for a second wheelchair motor identical to the one on M1,
-then adjust the four marked lines to match your actual motor:
+The same block as motor 1, with `m2.` in place of `m1.`. Paste as-is for a
+second wheelchair motor identical to the first, then adjust the four marked
+lines to match your actual motor.
 
 ```
+# --- motor 2: rotation calibration ---------------------------------------
+# 400 PPR x 4 edges = 1600 counts/motor rev; 21.5:1 -> 34400 counts/output rev
 cfg set m2.type roboclaw
 cfg set m2.encoder quad
-cfg set m2.cpr 1600
-cfg set m2.gearratio 21.5
+cfg set m2.cpr 1600              # adjust: your encoder PPR x 4
+cfg set m2.gearratio 21.5        # adjust: motor revs per output rev
 cfg set m2.invert off
+
+# --- motor 2: velocity PID (Motion Studio autotune, pushed at boot) ------
+# adjust all four: run autotune on the M2 channel, these are motor 1's
 cfg set m2.velkp 2.08748
 cfg set m2.velki 0.26935
 cfg set m2.velkd 0
-cfg set m2.velmaxqpps 8600
-cfg set m2.accel 150
-cfg set m2.maxvel 85
-cfg set m2.traversevel 10
-cfg set m2.idle coast
+cfg set m2.velmaxqpps 8600       # measured free-run speed
+
+# --- motor 2: motion shaping ---------------------------------------------
+cfg set m2.accel 150             # deg/s^2 ramp
+cfg set m2.maxvel 85             # adjust: absolute clamp, just under free-run
+cfg set m2.traversevel 10        # default speed for manual position jogs
+cfg set m2.idle coast            # fully released when not commanded
 cfg set m2.jog vel
+
+# --- motor 2: position loop ----------------------------------------------
 cfg set m2.poskp 3.0
 cfg set m2.poski 0
 cfg set m2.poskd 0
+
+# --- motor 2: homing and travel ------------------------------------------
 cfg set m2.endstop switch
-cfg set m2.homeonstart off
-cfg set m2.homedir ccw
-cfg set m2.homespeed 10
-cfg set m2.hometimeout 60
-cfg set m2.homedist 400
-cfg set m2.homeoffset 10
-cfg set m2.travelmin 0
-cfg set m2.travelmax 190
+cfg set m2.homeonstart on
+cfg set m2.homedir ccw           # seek reverse, toward lower counts
+cfg set m2.homespeed 10          # gentle approach - softens switch impact
+cfg set m2.hometimeout 60        # must cover homedist / homespeed
+cfg set m2.homedist 400          # abort limit, beyond full travel
+cfg set m2.homeoffset 10         # advance this far off the switch, then zero
+cfg set m2.travelmin 3           # deg
+cfg set m2.travelmax 190         # adjust: the mechanism's real upper limit
+
 cfg save
 ```
 
-Adjust after pasting:
-
-| Line | Change it to |
-|---|---|
-| `m2.cpr` | your encoder's PPR × 4 (1600 = a 400 PPR encoder) |
-| `m2.gearratio` | motor revs per output-shaft rev; 1.0 if the encoder is on the output |
-| `m2.velkp/ki/kd`, `m2.velmaxqpps` | the M2 channel's own Motion Studio autotune results — the values above are motor 1's and are only a starting point for an identical motor |
-| `m2.maxvel`, `m2.travelmax` | this mechanism's real speed and travel limits |
-
-`m2.homeonstart` is deliberately **off** in the paste block so a reboot
-cannot start an unverified homing move; the bring-up order below turns it
-on once polarity and the switch are confirmed.
+The four lines to adjust for a different motor are `m2.cpr`,
+`m2.gearratio`, the velocity PID group (`velkp`/`velki`/`velkd`/
+`velmaxqpps`, from an autotune of the **M2** channel — the PID is per
+channel, so these are not shared even between identical motors), and the
+mechanism's real `m2.maxvel` and `m2.travelmax`.
 
 ### Bring-up order
 
-Bring motor 2 up on its own before letting both run together:
+Verify motor 2 on its own before letting both home together:
 
-1. Confirm `m2.homeonstart` is `off` (it is, in the block above), so a
-   reboot cannot start an unverified homing move.
+1. `cfg set m2.homeonstart off` — temporarily, so a reboot during
+   verification cannot start a homing move on an unverified axis. Turn it
+   back on at step 5.
 2. `manual on`, `jog m2 duty 10` — confirm the direction is correct and
    `mot` shows m2's encoder counting **up**, away from its switch. Fix
    physically, or with `m2.invert`, before going further.
