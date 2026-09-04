@@ -312,6 +312,55 @@ sim anim stop            stop
 sim link on|off          force REMOTE / allow LOCAL fallback
 ```
 
+## Troubleshooting
+
+**`mot` shows `bus: OFFLINE`, `fw ''`, `rx bytes 0`, and the Roboclaw is
+powered and answering Motion Studio over USB.**
+
+Observed once on the bench (Sept 2026): the Roboclaw stopped transmitting
+on S2 entirely while its CPU stayed alive on USB and Packet Serial mode was
+confirmed unchanged. Our TX was verified healthy on a scope; nothing came
+back. **A Roboclaw power cycle restored it.** Resetting the Pico alone does
+not — the fault is inside the Roboclaw.
+
+Root cause unconfirmed; the leading theory is a serial-peripheral lockup
+provoked by motor transients, since it appeared during a homing move and
+the same session had produced M1 driver-fault blips and a burst of packet
+errors on motor start.
+
+Diagnosis order when comms are dead:
+
+1. `mot` → `rx bytes`. Zero means nothing is arriving at all; a climbing
+   count means the link is live but garbled (baud/address/noise).
+2. Scope the Roboclaw's **S2** pin while the firmware probes at 2 Hz.
+   Replies present → our RX path is broken. Silence → it is not accepting
+   our packets, or its serial peripheral is hung.
+3. Scope **GPIO8** (our TX) for full-amplitude 3.3 V bursts. A line stuck
+   low suggests the TVS array (U6) on the serial pair has failed short —
+   TVS devices fail short after a transient.
+4. Confirm Motion Studio still shows Packet Serial, 115200, address 128.
+   The firmware never writes these (commands 28/29 are RAM-only; NVM
+   writes need command 94, which it never sends).
+5. **Power-cycle the Roboclaw** before concluding hardware damage.
+
+Mitigations worth doing before a float build: route the Pico↔Roboclaw
+serial harness away from motor leads, twist TX/RX/GND, add a ferrite on
+the motor leads, and consider bulk capacitance at the Roboclaw's B+.
+If lockups recur, a future board revision could put the Roboclaw's power
+under firmware control so a station can recover itself unattended.
+
+**Motors hum or creep when idle.** Set `cfg set mN.idle coast` (the
+default) so an uncommanded motor is fully released; `hold` servos it to
+zero speed and is only for axes that must not backdrive.
+
+**Nothing moves and `anim` shows state FAULT.** Motors coast in FAULT
+regardless of show state. Run `faults` to see why, clear the cause, then
+`fault ack` to rerun BOOT.
+
+**Homing does not start.** `status` names the reason: it needs both
+`mN.endstop = switch` and `mN.homeonstart = on`, and BOOT must not have
+faulted first.
+
 ## Key reference
 
 | Key | Unit / values | Meaning |
