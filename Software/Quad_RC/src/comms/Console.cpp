@@ -93,6 +93,26 @@ const char* g_fwVer  = "";
 
 static const char* animStateName(uint8_t s);
 
+// homespeed, homedist and hometimeout are coupled: the timeout covers the
+// whole homing sequence, so it must outlast the worst-case seek at the
+// configured creep speed. Getting this wrong aborts a perfectly healthy
+// home, so say so at the moment a related value changes.
+static void warnHomingConsistency(const char* key) {
+    if (!strstr(key, "home")) return;
+    uint8_t m = (key[1] == '2') ? 1 : 0;
+    if (m >= Board::NUM_MOTORS) return;
+    const MotorSettings& ms = Settings::d.motor[m];
+    if (ms.homeSpeedDps <= 0.0f || ms.homeDistanceLimitDeg <= 0.0f) return;
+
+    float needS = ms.homeDistanceLimitDeg / ms.homeSpeedDps;
+    if (ms.homeTimeoutS < needS) {
+        Serial.printf("  warning: m%u.hometimeout %.0fs cannot cover %.0f deg at %.0f deg/s"
+                      " (needs > %.0fs) - homing will abort with HOME TIME\r\n",
+                      m + 1, ms.homeTimeoutS, ms.homeDistanceLimitDeg,
+                      ms.homeSpeedDps, needS);
+    }
+}
+
 // Print active fault bits by name. Operators should never have to decode a
 // hex mask to find out why the machine stopped.
 static void printFaultNames(uint32_t mask) {
@@ -392,6 +412,7 @@ void Console::cmdCfg(int argc, char** argv) {
             Serial.printf("%s = ", g_fields[i].key);
             printFieldValue(g_fields[i]);
             Serial.println("  (RAM only - 'cfg save' to persist)");
+            warnHomingConsistency(g_fields[i].key);
             return;
         }
         Serial.printf("unknown key '%s' - 'cfg show' lists keys\r\n", argv[2]);
