@@ -138,7 +138,11 @@ cfg set m1.poski 0.0
 cfg set m1.poskd 0.0
 ```
 
-Homing (executes from Phase 4; requires `endstop switch`):
+Homing (requires `endstop switch`). **These three are coupled:**
+`hometimeout` covers the whole sequence, so it must outlast the worst-case
+seek — roughly `homedist / homespeed`, plus margin. Lowering `homespeed`
+without raising `hometimeout` aborts healthy homing with a `HOME TIME`
+fault; the console warns when you set them inconsistently.
 
 ```
 cfg set m1.homeonstart on    home this motor during startup
