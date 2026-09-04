@@ -226,6 +226,15 @@ void Console::printPrompt() {
 }
 
 void Console::handleLine(char* line) {
+    // Strip '#' comments so an annotated configuration block can be pasted
+    // straight from the setup guide without each comment line coming back
+    // as an unknown command.
+    for (char* p = line; *p; p++) {
+        if (*p == '#') { *p = '\0'; break; }
+    }
+    while (*line == ' ' || *line == '\t') line++;
+    if (*line == '\0') return;
+
     // Tokenize in place.
     char* argv[8];
     int argc = 0;
@@ -283,6 +292,7 @@ void Console::cmdHelp() {
     Serial.println("sim anim run|stop|off [pct]  inject/release a show command (bench)");
     Serial.println("estop                     show E-stop line (state machine owns it)");
     Serial.println("ver | reboot");
+    Serial.println("(text after '#' is ignored, so guide config blocks paste as-is)");
 }
 
 void Console::cmdStatus() {
