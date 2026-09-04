@@ -44,16 +44,16 @@ don't copy into `cfg` is overwritten at the next boot (step 5).
 ## 2. Board identity
 
 ```
-cfg set station <1-254>     RS485 station ID for this figure
-cfg set rcaddr 128          only if the Roboclaw address was changed
+cfg set station 6           # RS485 station ID for this figure (1-254)
+cfg set rcaddr 128          # only if the Roboclaw address was changed
 ```
 
 ## 3. Motor type and attachments (per motor: m1., m2.)
 
 ```
-cfg set m1.type roboclaw    roboclaw | bts7960
-cfg set m1.encoder quad     quad (via Roboclaw) | as5600 | none
-cfg set m1.endstop none     none | switch (homing/limit switch wired)
+cfg set m1.type roboclaw    # roboclaw | bts7960
+cfg set m1.encoder quad     # quad (via Roboclaw) | as5600 | none
+cfg set m1.endstop none     # none | switch (homing/limit switch wired)
 ```
 
 A motor that only ever spins continuously (wheels) needs no endstop and can
@@ -65,15 +65,15 @@ refuse commands by design.
 Counts per output-shaft rev = `cpr × gearratio`.
 
 ```
-cfg set m1.cpr <encoder PPR x 4>       counts per MOTOR shaft rev
-cfg set m1.gearratio <motor revs per output rev>   1.0 if encoder on output
+cfg set m1.cpr 1600         # counts per MOTOR shaft rev = encoder PPR x 4
+cfg set m1.gearratio 21.5   # motor revs per output rev; 1.0 if encoder on output
 ```
 
 Worked example — wheelchair motor, 400 PPR encoder, 21.5:1 gearbox:
 
 ```
 cfg set m1.cpr 1600
-cfg set m1.gearratio 21.5        -> 34400 counts per output rev
+cfg set m1.gearratio 21.5        # -> 34400 counts per output rev
 ```
 
 **Verify:** rotate the output shaft exactly one revolution by hand. `mot`
@@ -89,10 +89,10 @@ must show the encoder change ≈ cpr × gearratio counts and `pos` change
 3. Reconnect, then transfer:
 
 ```
-cfg set m1.velkp <P>
-cfg set m1.velki <I>
-cfg set m1.velkd <D>
-cfg set m1.velmaxqpps <QPPS>     the measured free-run speed - scales the PID
+cfg set m1.velkp 2.08748         # substitute your autotune P
+cfg set m1.velki 0.26935         # your autotune I
+cfg set m1.velkd 0               # your autotune D
+cfg set m1.velmaxqpps 8600       # your measured free-run speed (scales the PID)
 cfg save
 ```
 
@@ -117,14 +117,14 @@ cfg set m1.invert on
 ## 7. Motion behavior
 
 ```
-cfg set m1.idle coast        coast = fully free when not commanded (default)
+cfg set m1.idle coast        # coast = fully free when not commanded (default)
                              hold  = servo zero velocity (gravity-loaded axes)
-cfg set m1.travelmin 0       position-command clamp, output-shaft degrees
+cfg set m1.travelmin 0       # position-command clamp, output-shaft degrees
 cfg set m1.travelmax 355
-cfg set m1.traversevel 90    default speed for position moves, deg/s
-cfg set m1.accel 200         accel/decel ramp for all velocity commands, deg/s^2
-cfg set m1.maxvel 360        absolute speed clamp, deg/s - set at/below free-run
-cfg set m1.jog vel           manual-screen knob mode: duty | vel | pos
+cfg set m1.traversevel 90    # default speed for position moves, deg/s
+cfg set m1.accel 200         # accel/decel ramp for all velocity commands, deg/s^2
+cfg set m1.maxvel 360        # absolute speed clamp, deg/s - set at/below free-run
+cfg set m1.jog vel           # manual-screen knob mode: duty | vel | pos
 ```
 
 Position outer-loop PID (runs on the Pico; defaults are gentle starting
@@ -150,22 +150,22 @@ without raising `hometimeout` aborts healthy homing with a `HOME TIME`
 fault; the console warns when you set them inconsistently.
 
 ```
-cfg set m1.homeonstart on    home this motor during startup
-cfg set m1.homedir cw        direction it travels seeking the switch
-cfg set m1.homespeed 30      creep speed, deg/s
-cfg set m1.hometimeout 20    abort + fault after this many seconds
-cfg set m1.homedist 400      abort + fault after this much travel, deg
-cfg set m1.homeoffset 5      after tripping the switch, advance this far
+cfg set m1.homeonstart on    # home this motor during startup
+cfg set m1.homedir cw        # direction it travels seeking the switch
+cfg set m1.homespeed 30      # creep speed, deg/s
+cfg set m1.hometimeout 20    # abort + fault after this many seconds
+cfg set m1.homedist 400      # abort + fault after this much travel, deg
+cfg set m1.homeoffset 5      # after tripping the switch, advance this far
                              back off it - that point becomes 0 deg
 ```
 
 ## 8. Servos (s3., s4.)
 
 ```
-cfg set s3.min 0             command clamp, degrees
+cfg set s3.min 0             # command clamp, degrees
 cfg set s3.max 180
-cfg set s3.startup 90        position taken during startup
-cfg set s3.slew 90           max slew rate, deg/s
+cfg set s3.startup 90        # position taken during startup
+cfg set s3.slew 90           # max slew rate, deg/s
 ```
 
 ## 9. Save and verify persistence
@@ -297,52 +297,58 @@ On the board, motor 2's home switch goes to **GPIO11** (motor 1 uses GPIO10).
 ### Motor 2 configuration
 
 ```
-# --- motor 2: type and calibration ---------------------------------------
+Paste this as-is for a second wheelchair motor identical to the one on M1,
+then adjust the four marked lines to match your actual motor:
+
+```
 cfg set m2.type roboclaw
 cfg set m2.encoder quad
-cfg set m2.cpr <encoder PPR x 4>       # e.g. 1600 for a 400 PPR encoder
-cfg set m2.gearratio <motor revs per output rev>
-cfg set m2.invert off                  # set on if forward is backwards for
-                                       # the mechanism (see step 6)
-
-# --- motor 2: velocity PID (Motion Studio autotune of the M2 channel) ----
-cfg set m2.velkp <P>
-cfg set m2.velki <I>
-cfg set m2.velkd <D>
-cfg set m2.velmaxqpps <measured free-run QPPS>
-
-# --- motor 2: motion shaping ---------------------------------------------
+cfg set m2.cpr 1600
+cfg set m2.gearratio 21.5
+cfg set m2.invert off
+cfg set m2.velkp 2.08748
+cfg set m2.velki 0.26935
+cfg set m2.velkd 0
+cfg set m2.velmaxqpps 8600
 cfg set m2.accel 150
-cfg set m2.maxvel <just under free-run deg/s>
+cfg set m2.maxvel 85
 cfg set m2.traversevel 10
 cfg set m2.idle coast
 cfg set m2.jog vel
-
-# --- motor 2: position loop ----------------------------------------------
 cfg set m2.poskp 3.0
 cfg set m2.poski 0
 cfg set m2.poskd 0
-
-# --- motor 2: homing and travel ------------------------------------------
 cfg set m2.endstop switch
-cfg set m2.homeonstart on
-cfg set m2.homedir ccw                 # direction that seeks its switch
+cfg set m2.homeonstart off
+cfg set m2.homedir ccw
 cfg set m2.homespeed 10
-cfg set m2.hometimeout 60              # must cover homedist / homespeed
+cfg set m2.hometimeout 60
 cfg set m2.homedist 400
-cfg set m2.homeoffset 10               # standoff that becomes 0 deg
+cfg set m2.homeoffset 10
 cfg set m2.travelmin 0
-cfg set m2.travelmax <real upper limit>
-
+cfg set m2.travelmax 190
 cfg save
 ```
+
+Adjust after pasting:
+
+| Line | Change it to |
+|---|---|
+| `m2.cpr` | your encoder's PPR × 4 (1600 = a 400 PPR encoder) |
+| `m2.gearratio` | motor revs per output-shaft rev; 1.0 if the encoder is on the output |
+| `m2.velkp/ki/kd`, `m2.velmaxqpps` | the M2 channel's own Motion Studio autotune results — the values above are motor 1's and are only a starting point for an identical motor |
+| `m2.maxvel`, `m2.travelmax` | this mechanism's real speed and travel limits |
+
+`m2.homeonstart` is deliberately **off** in the paste block so a reboot
+cannot start an unverified homing move; the bring-up order below turns it
+on once polarity and the switch are confirmed.
 
 ### Bring-up order
 
 Bring motor 2 up on its own before letting both run together:
 
-1. `cfg set m2.homeonstart off` while you check polarity, so a reboot cannot
-   start an unverified homing move.
+1. Confirm `m2.homeonstart` is `off` (it is, in the block above), so a
+   reboot cannot start an unverified homing move.
 2. `manual on`, `jog m2 duty 10` — confirm the direction is correct and
    `mot` shows m2's encoder counting **up**, away from its switch. Fix
    physically, or with `m2.invert`, before going further.
@@ -378,7 +384,7 @@ provision) and set:
 cfg set m1.type bts7960
 cfg set m1.encoder as5600      # or none for open-loop velocity only
 cfg set m1.cpr 4096            # AS5600 is 12-bit: 4096 counts per encoder rev
-cfg set m1.gearratio <ratio>   # motor revs per output rev
+cfg set m1.gearratio 21.5      # motor revs per output rev
 cfg save
 ```
 
@@ -436,10 +442,10 @@ Where the show state comes from:
   IDs are defined.
 
 ```
-cfg set autorun off      (default) stay as last commanded when the master
+cfg set autorun off      # (default) stay as last commanded when the master
                          goes silent - a board that has not been told to
                          run stays still through boot and homing
-cfg set autorun on       perform the program locally at its default
+cfg set autorun on       # perform the program locally at its default
                          intensity whenever the master is silent, so a cut
                          cable or dead controller never stops the figure
 ```
