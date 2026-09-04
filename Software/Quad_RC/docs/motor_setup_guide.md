@@ -204,7 +204,8 @@ Roboclaw halts in hardware). Replug, `fault ack` to recover.
 A bench-verified configuration: one wheelchair motor on a Roboclaw (400 PPR
 quadrature encoder, 21.5:1 gearbox, home switch at the most-CCW end of
 travel), no second high-power motor fitted, running the station 6 Robot
-program.
+program. For a station driving both motors, add the motor 2 block from the
+next section.
 
 ```
 # --- board identity -------------------------------------------------------
@@ -266,13 +267,106 @@ Sanity numbers this implies:
 - After homing, 0° sits 10° clear of the switch, so the Robot program's
   return to 0° cannot re-trigger it
 
-Two settings that must be kept consistent with each other on any board:
+Settings that must be kept consistent with each other on any board:
 
 | If you change… | Also check… |
 |---|---|
 | `homespeed` (down) | `hometimeout` — it must exceed `homedist / homespeed`; the console warns if it doesn't |
 | `homeoffset` | must be larger than the distance your switch needs to release |
 | `travelmax` | it is the safety clamp for every animation step and remote command |
+
+---
+
+## Dual motor with home switches
+
+A station driving two high-power motors — the Robot program's head and arms,
+for example — where both are on the Roboclaw and both have home switches.
+Motor 2 needs the same treatment as motor 1; nothing is inherited.
+
+### Provisioning differences
+
+In Motion Studio, alongside the motor 1 items in step 1:
+
+- **Run velocity autotune separately for M2.** The PID is per channel;
+  motor 2's gains and QPPS are its own even with identical motors.
+- **S5 Mode = `Motor 2 Limit(Rev)`** (S4 is motor 1, S3 stays E-Stop).
+  Invert unchecked.
+
+On the board, motor 2's home switch goes to **GPIO11** (motor 1 uses GPIO10).
+
+### Motor 2 configuration
+
+```
+# --- motor 2: type and calibration ---------------------------------------
+cfg set m2.type roboclaw
+cfg set m2.encoder quad
+cfg set m2.cpr <encoder PPR x 4>       # e.g. 1600 for a 400 PPR encoder
+cfg set m2.gearratio <motor revs per output rev>
+cfg set m2.invert off                  # set on if forward is backwards for
+                                       # the mechanism (see step 6)
+
+# --- motor 2: velocity PID (Motion Studio autotune of the M2 channel) ----
+cfg set m2.velkp <P>
+cfg set m2.velki <I>
+cfg set m2.velkd <D>
+cfg set m2.velmaxqpps <measured free-run QPPS>
+
+# --- motor 2: motion shaping ---------------------------------------------
+cfg set m2.accel 150
+cfg set m2.maxvel <just under free-run deg/s>
+cfg set m2.traversevel 10
+cfg set m2.idle coast
+cfg set m2.jog vel
+
+# --- motor 2: position loop ----------------------------------------------
+cfg set m2.poskp 3.0
+cfg set m2.poski 0
+cfg set m2.poskd 0
+
+# --- motor 2: homing and travel ------------------------------------------
+cfg set m2.endstop switch
+cfg set m2.homeonstart on
+cfg set m2.homedir ccw                 # direction that seeks its switch
+cfg set m2.homespeed 10
+cfg set m2.hometimeout 60              # must cover homedist / homespeed
+cfg set m2.homedist 400
+cfg set m2.homeoffset 10               # standoff that becomes 0 deg
+cfg set m2.travelmin 0
+cfg set m2.travelmax <real upper limit>
+
+cfg save
+```
+
+### Bring-up order
+
+Bring motor 2 up on its own before letting both run together:
+
+1. `cfg set m2.homeonstart off` while you check polarity, so a reboot cannot
+   start an unverified homing move.
+2. `manual on`, `jog m2 duty 10` — confirm the direction is correct and
+   `mot` shows m2's encoder counting **up**, away from its switch. Fix
+   physically, or with `m2.invert`, before going further.
+3. `jog m2 vel 30`, then `jog m2 pos 90` — same escalation as motor 1.
+4. Press m2's switch by hand and confirm `status` shows
+   `endstop m2: TRIPPED`, and that a jog toward the switch is refused while
+   it is held (the directional interlock).
+5. `cfg set m2.homeonstart on`, `cfg save`, `reboot` — both motors now home.
+
+### What changes with two motors
+
+- **Both motors home simultaneously**, doubling peak current at exactly the
+  moment brownouts are most likely. If homing misbehaves only when both are
+  enabled, suspect the supply before the firmware.
+- **The serial bus runs at full load.** With one motor configured, half the
+  transaction slots were skipped; with two, all eight are used at 200
+  transactions/second. Watch `tx errs` in `mot` and the worst loop time in
+  `status` after enabling m2.
+- **Animation steps wait for both motors to arrive.** A mis-calibrated or
+  stalled motor 2 stretches every step of the program; `anim` showing a step
+  that will not advance is the symptom.
+- **Each motor has its own travel limits and zero.** They are independent
+  mechanisms — a shared program simply commands both, and each clamps to its
+  own configured range.
 
 ## BTS7960 configuration
 
