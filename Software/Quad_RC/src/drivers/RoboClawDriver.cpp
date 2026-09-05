@@ -152,7 +152,13 @@ bool RoboClawDriver::readSpeed(uint8_t motorIdx, int32_t& qpps) {
     // Direction byte: 0 = forward, 1 = backward.
     if (!_readCrcByte(b)) { _errCount++; return false; }
     if (!_checkCrc())     { _errCount++; return false; }
-    qpps = (b == 1) ? -raw : raw;
+
+    // Tolerate both conventions seen in the field: the manual documents an
+    // unsigned magnitude plus this direction byte, but some firmware returns
+    // an already-signed value (in which case negating it on the direction
+    // byte would invert the sign). A negative raw value can only mean the
+    // signed form - a magnitude never sets the top bit at any real speed.
+    qpps = (raw < 0) ? raw : ((b == 1) ? -raw : raw);
     return true;
 }
 
