@@ -21,7 +21,9 @@ void StateMachine::begin() {
 }
 
 bool StateMachine::requestFaultAck() {
-    if (Faults::anyCritical()) return false;   // cause still present - refuse
+    // Only an unresolved CONDITION fault can refuse an acknowledgement;
+    // event faults are cleared by acknowledging them.
+    if (!Faults::canAcknowledge()) return false;
     _ackReq = true;
     return true;
 }
