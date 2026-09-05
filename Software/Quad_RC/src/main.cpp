@@ -165,11 +165,18 @@ static void applyStateToChannels(SysState state, float dt, uint32_t nowMs,
         }
         AnimationEngine::update(dt, nowMs, eff, g_motor, g_servo, driven);
 
-        // A pressed endstop during normal operation means the mechanism ran
-        // past its homed range - stop the show.
+        // A homed axis should never touch its switch again: zero sits
+        // homeoffset degrees clear of it, so a trip means the mechanism ran
+        // past its known range and the position reference is no longer
+        // trustworthy - stop the show.
+        //
+        // Only meaningful once homed. An axis that was never homed has no
+        // reference to have lost, and may legitimately be parked on its
+        // switch at power-up; faulting there would strand the board with no
+        // way to move off, since the interlock also refuses motion into it.
         for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
             if (Settings::d.motor[m].endstopType == (uint8_t)EndstopType::LIMIT_SWITCH &&
-                g_endstop[m].tripped()) {
+                Homing::homed(m) && g_endstop[m].tripped()) {
                 Faults::raise((FaultBit)(FAULT_ENDSTOP_HIT_M1 + m));
             }
         }
