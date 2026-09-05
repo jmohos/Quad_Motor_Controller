@@ -51,6 +51,7 @@ public:
     float   outDutyPct() const { return _outDuty; }
     int32_t encCounts() const  { return _enc.counts() - _zeroCounts; }
     bool    encoderHealthy() const { return _encOk; }
+    const FollowMonitor& follow() const { return _follow; }
 
 private:
     float countsPerDeg() const;

@@ -48,6 +48,7 @@ public:
 
     int32_t encCounts() const { return _counts; }
     int32_t cmdQpps() const   { return _outQpps; }
+    const FollowMonitor& follow() const { return _follow; }
 
     // --- shared bus ---------------------------------------------------------
     static void beginBus();                  // UART up, probe, push PIDs

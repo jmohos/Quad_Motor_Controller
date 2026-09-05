@@ -8,6 +8,7 @@
 #include "../system/SharedState.h"
 #include "../system/StateMachine.h"
 #include "../system/JogBus.h"
+#include "../motion/FollowMonitor.h"
 #include "../motion/MotorChannel.h"
 #include "../motion/RoboclawChannel.h"
 #include "../animation/AnimationEngine.h"
@@ -342,6 +343,16 @@ void Console::cmdFaults() {
                       (active & m) ? "ACTIVE" : "",
                       ((active & m) && (latched & m)) ? "+" : "",
                       (latched & m) ? "latched" : "");
+    }
+    if ((active | latched) & (1u << FAULT_POS_RUNAWAY)) {
+        Snapshot s = SharedState::read();
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+            if (s.motor[m].followTrip == (uint8_t)FollowTrip::NONE) continue;
+            Serial.printf("     m%u %s | commanded %.1f dps, measured %.1f dps\r\n",
+                          m + 1,
+                          FollowMonitor::tripName((FollowTrip)s.motor[m].followTrip),
+                          s.motor[m].followCmdDps, s.motor[m].followMeasDps);
+        }
     }
     if ((active | latched) & (1u << FAULT_RC_STATUS)) {
         Snapshot s = SharedState::read();

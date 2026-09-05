@@ -275,17 +275,23 @@ void loop1() {
         msn.posDeg  = ch->positionDeg();
         msn.velDps  = ch->velocityDps();
         msn.target  = ch->target();
+        const FollowMonitor* fm = nullptr;
         if (g_backend[m] == BACKEND_ROBOCLAW) {
             RoboclawChannel* rcc = (m == 0) ? &g_rcChannel0 : &g_rcChannel1;
             msn.encCounts = rcc->encCounts();
             msn.cmdQpps   = rcc->cmdQpps();
             msn.encHealthy = true;
+            fm = &rcc->follow();
         } else {
             Bts7960Channel* bc = (m == 0) ? &g_btsChannel0 : &g_btsChannel1;
             msn.encCounts  = bc->encCounts();
             msn.outDutyPct = bc->outDutyPct();
             msn.encHealthy = bc->encoderHealthy();
+            fm = &bc->follow();
         }
+        msn.followTrip    = (uint8_t)fm->trip();
+        msn.followCmdDps  = fm->tripCmdDps();
+        msn.followMeasDps = fm->tripMeasDps();
     }
     for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
         s.servoTarget[v] = g_servo[v].target();

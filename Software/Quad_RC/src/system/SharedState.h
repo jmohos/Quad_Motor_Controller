@@ -25,6 +25,9 @@ struct MotorSnap {
     int32_t cmdQpps;               // Roboclaw backend
     float   outDutyPct;            // BTS backend
     bool    encHealthy;            // BTS backend: AS5600 responding
+    uint8_t followTrip;            // FollowTrip - why MOTOR RUNAWAY fired
+    float   followCmdDps;          // command and measurement at that moment
+    float   followMeasDps;
 };
 
 struct Snapshot {
