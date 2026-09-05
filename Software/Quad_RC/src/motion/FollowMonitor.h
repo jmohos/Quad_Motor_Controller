@@ -18,6 +18,8 @@
 // =============================================================================
 #include <Arduino.h>
 
+enum class FollowTrip : uint8_t { NONE = 0, OVERSPEED, NO_FOLLOW, REVERSED };
+
 class FollowMonitor {
 public:
     void reset() { _noFollowS = 0.0f; _overSpeedS = 0.0f; }
@@ -33,7 +35,9 @@ public:
         else                                           _overSpeedS = 0.0f;
 
         // Not following: only meaningful while a real command is applied.
+        bool reversed = false;
         if (aCmd >= kMinCmdDps) {
+            reversed = (cmdDps * measDps < 0.0f) && (aMeas > kMinCmdDps);
             bool following = (cmdDps * measDps > 0.0f) && (aMeas >= 0.25f * aCmd);
             if (!following) _noFollowS += dt;
             else            _noFollowS = 0.0f;
@@ -41,7 +45,31 @@ public:
             _noFollowS = 0.0f;
         }
 
-        return (_overSpeedS >= kOverspeedTimeS) || (_noFollowS >= kNoFollowTimeS);
+        FollowTrip trip = FollowTrip::NONE;
+        if (_overSpeedS >= kOverspeedTimeS)     trip = FollowTrip::OVERSPEED;
+        else if (_noFollowS >= kNoFollowTimeS)  trip = reversed ? FollowTrip::REVERSED
+                                                               : FollowTrip::NO_FOLLOW;
+        if (trip != FollowTrip::NONE && _trip == FollowTrip::NONE) {
+            // Latch the evidence from the moment of the trip - by the time
+            // an operator reads it the motor has already been stopped.
+            _trip = trip;
+            _tripCmd = cmdDps;
+            _tripMeas = measDps;
+        }
+        return trip != FollowTrip::NONE;
+    }
+
+    FollowTrip trip() const     { return _trip; }
+    float      tripCmdDps() const  { return _tripCmd; }
+    float      tripMeasDps() const { return _tripMeas; }
+
+    static const char* tripName(FollowTrip t) {
+        switch (t) {
+            case FollowTrip::OVERSPEED: return "overspeed (measured far above commanded)";
+            case FollowTrip::NO_FOLLOW: return "no motion (measured near zero while commanded)";
+            case FollowTrip::REVERSED:  return "reversed (moving opposite the command)";
+            default:                    return "none";
+        }
     }
 
 private:
@@ -50,8 +78,12 @@ private:
     static constexpr float kMinCmdDps          = 2.0f;
     static constexpr float kOverspeedMarginDps = 20.0f;
     static constexpr float kOverspeedTimeS     = 0.30f;
-    static constexpr float kNoFollowTimeS      = 1.50f;
+    // Long enough that a stiff axis breaking static friction at a low
+    // commanded creep is not mistaken for a fault.
+    static constexpr float kNoFollowTimeS      = 3.00f;
 
     float _noFollowS = 0.0f;
     float _overSpeedS = 0.0f;
+    FollowTrip _trip = FollowTrip::NONE;
+    float _tripCmd = 0.0f, _tripMeas = 0.0f;
 };
