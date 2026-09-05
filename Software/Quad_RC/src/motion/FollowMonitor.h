@@ -49,9 +49,10 @@ public:
         if (_overSpeedS >= kOverspeedTimeS)     trip = FollowTrip::OVERSPEED;
         else if (_noFollowS >= kNoFollowTimeS)  trip = reversed ? FollowTrip::REVERSED
                                                                : FollowTrip::NO_FOLLOW;
-        if (trip != FollowTrip::NONE && _trip == FollowTrip::NONE) {
-            // Latch the evidence from the moment of the trip - by the time
-            // an operator reads it the motor has already been stopped.
+        if (trip != FollowTrip::NONE) {
+            // Keep the evidence - by the time an operator reads it the motor
+            // has already been stopped. Refreshed on each tripping tick so a
+            // later, different failure is not masked by an older record.
             _trip = trip;
             _tripCmd = cmdDps;
             _tripMeas = measDps;
