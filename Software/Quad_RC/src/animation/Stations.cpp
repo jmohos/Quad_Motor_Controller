@@ -39,7 +39,7 @@
 // =============================================================================
 static const AnimStep kGeneratorSteps[] = {
     {   .act        = {AnimAct::VELOCITY, AnimAct::VELOCITY},
-        .deg        = {60.0f, 60.0f},        // deg/s at 100 % intensity
+        .deg        = {180.0f, 180.0f},        // deg/s at 100 % intensity
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::NONE, ServoAct::NONE},
         .servoDeg   = {0.0f, 0.0f},

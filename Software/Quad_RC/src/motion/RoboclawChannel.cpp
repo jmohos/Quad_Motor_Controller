@@ -27,6 +27,8 @@ char     RoboclawChannel::_version[48] = "";
 static constexpr uint8_t  kCommFailThreshold = 50;
 static constexpr uint32_t kBackoffProbeTicks = 100;   // 0.5 s at 200 Hz
 static constexpr uint32_t kBootGraceMs       = 3000;  // Roboclaw power-up window
+// Within this much of a position target the loop is settling, not driving.
+static constexpr float    kSettleBandDeg     = 5.0f;
 
 // Roboclaw status bits that mean "stop the show" (FAULT_RC_STATUS).
 // Speed/position error bits are deliberately excluded - the Pico runs its
@@ -156,8 +158,15 @@ void RoboclawChannel::update(float dt) {
     // Runaway / lost-feedback supervision. The Roboclaw closes the velocity
     // loop from its own encoder, so a missing or reversed encoder makes it
     // wind up to full output on a slow command - this is what stops that.
-    if (ms.encoderType != (uint8_t)EncoderType::NONE) {
-        if (_follow.update(_rampVel, _velDps, dt)) {
+    //
+    // Suspended while a position move is settling: near the target the loop
+    // legitimately commands a creep too small to move the mechanism, and
+    // holding still there is success, not a stall. A genuinely stuck axis is
+    // still caught, because a large position error produces a large command.
+    bool settling = (_mode == ChannelMode::POSITION) &&
+                    (fabsf(_target - _posDeg) <= kSettleBandDeg);
+    if (ms.encoderType != (uint8_t)EncoderType::NONE && !settling) {
+        if (_follow.update(_rampVel, _velDps, dt, ms.maxVelDps)) {
             Faults::raise(FAULT_POS_RUNAWAY);
         }
     } else {

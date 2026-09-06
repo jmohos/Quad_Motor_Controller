@@ -25,8 +25,12 @@ public:
     void reset() { _noFollowS = 0.0f; _overSpeedS = 0.0f; }
 
     // cmdDps: velocity actually being commanded this tick (post-ramp).
-    // measDps: measured shaft velocity. Returns true once a fault is confirmed.
-    bool update(float cmdDps, float measDps, float dt) {
+    // measDps: measured shaft velocity.
+    // maxVelDps: that motor's speed clamp, used to scale what counts as a
+    //   command worth supervising - a fixed threshold cannot tell a creep on
+    //   a fast axis from a real command on a slow one.
+    // Returns true once a fault is confirmed.
+    bool update(float cmdDps, float measDps, float dt, float maxVelDps) {
         const float aCmd = fabsf(cmdDps);
         const float aMeas = fabsf(measDps);
 
@@ -34,9 +38,15 @@ public:
         if (aMeas > 3.0f * aCmd + kOverspeedMarginDps) _overSpeedS += dt;
         else                                           _overSpeedS = 0.0f;
 
+        // Below this the command is too small to overcome static friction on
+        // any real mechanism, so "not moving" says nothing about health. A
+        // position loop settling on its target passes through exactly this
+        // region on every move.
+        const float minCmd = max(kMinCmdDps, kMinCmdFraction * maxVelDps);
+
         // Not following: only meaningful while a real command is applied.
         bool reversed = false;
-        if (aCmd >= kMinCmdDps) {
+        if (aCmd >= minCmd) {
             reversed = (cmdDps * measDps < 0.0f) && (aMeas > kMinCmdDps);
             bool following = (cmdDps * measDps > 0.0f) && (aMeas >= 0.25f * aCmd);
             if (!following) _noFollowS += dt;
@@ -77,6 +87,7 @@ private:
     // A commanded creep this slow is not worth supervising; measurement
     // noise at low speed would dominate.
     static constexpr float kMinCmdDps          = 2.0f;
+    static constexpr float kMinCmdFraction     = 0.08f;   // of the motor's maxvel
     static constexpr float kOverspeedMarginDps = 20.0f;
     static constexpr float kOverspeedTimeS     = 0.30f;
     // Long enough that a stiff axis breaking static friction at a low
