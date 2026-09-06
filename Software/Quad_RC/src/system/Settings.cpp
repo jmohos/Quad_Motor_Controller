@@ -118,6 +118,7 @@ void Settings::defaults() {
     // Off by default: a board must be told to perform, so a freshly booted
     // or bench-mounted station never lunges into its program on its own.
     d.autoRun   = 0;
+    d.endstopHitPolicy = (uint8_t)EndstopHitPolicy::REHOME;
 
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         MotorSettings& ms = d.motor[m];

@@ -29,6 +29,7 @@ const char* kEndstopTypeNames[] = {"none", "switch"};
 const char* kHomeDirNames[]     = {"cw", "ccw"};
 const char* kJogModeNames[]     = {"duty", "vel", "pos"};
 const char* kIdleNames[]        = {"coast", "hold"};
+const char* kEndstopHitNames[]  = {"rehome", "fault", "warn"};
 const char* kBoolNames[]        = {"off", "on"};
 
 struct Field {
@@ -134,6 +135,7 @@ void Console::buildFieldTable() {
     addField("", "station", Field::U8, &Settings::d.stationId);
     addField("", "rcaddr",  Field::U8, &Settings::d.rcAddr);
     addField("", "autorun", Field::EN, &Settings::d.autoRun, kBoolNames, 2);
+    addField("", "endstophit", Field::EN, &Settings::d.endstopHitPolicy, kEndstopHitNames, 3);
 
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         char pre[4];
@@ -328,8 +330,15 @@ void Console::cmdStatus() {
             Serial.printf("not configured (needs m%u.endstop=switch + m%u.homeonstart=on)\r\n",
                           m + 1, m + 1);
         } else {
-            Serial.printf("%s%s\r\n", kHomePhases[s.homePhase[m] < 7 ? s.homePhase[m] : 0],
+            Serial.printf("%s%s", kHomePhases[s.homePhase[m] < 7 ? s.homePhase[m] : 0],
                           s.homed[m] ? " (homed)" : "");
+            if (s.endstopHits[m]) {
+                Serial.printf(" | %u unexpected strike%s (policy: %s)",
+                              s.endstopHits[m], s.endstopHits[m] == 1 ? "" : "s",
+                              kEndstopHitNames[Settings::d.endstopHitPolicy < 3
+                                               ? Settings::d.endstopHitPolicy : 0]);
+            }
+            Serial.println();
         }
     }
     Serial.printf("ctrl loop : tick %lu, worst %luus of %lums budget\r\n",

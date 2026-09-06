@@ -518,6 +518,38 @@ cfg set autorun on       # perform the program locally at its default
                          cable or dead controller never stops the figure
 ```
 
+### When a homed axis strikes its home switch
+
+After homing, 0° sits `homeoffset` clear of the switch, so a homed axis
+should never reach it again. If it does — someone leans on the figure, a
+bump on the road, a coupling slips — the position reference is suspect.
+What happens next is configurable:
+
+```
+cfg set endstophit rehome    (default) re-establish zero and carry on
+cfg set endstophit fault     stop everything until an operator acknowledges
+cfg set endstophit warn      count it and keep running on the old reference
+```
+
+`rehome` is the right choice for an unattended float: the station repairs
+its own reference and resumes the show rather than standing still until
+someone reaches it. Repeated strikes are not cured by re-homing, so more
+than three within a minute escalates to a fault — that pattern means a
+chattering switch or a mechanism fouling its own limit, which needs a
+person. `status` counts the strikes per motor.
+
+Use `fault` on the bench when you want any unexpected contact to stop
+everything for inspection. `warn` keeps running on a reference the firmware
+knows may be wrong, so a figure could drive to incorrect positions — only
+choose it if a wrong position is harmless.
+
+**What the Roboclaw does independently:** with S4/S5 set to
+`Motor n Limit(Rev)`, it stops that motor when the switch is made *while
+moving in reverse*, allows motion away from it, does not latch, and sets a
+status warning bit. It is a directional inhibit, not a fault, so it
+complements the firmware's own interlock and does not interfere with
+re-homing (the release move travels forward).
+
 Set `autorun on` for installed float stations that must keep performing
 unattended; leave it off on the bench, during setup, and any time people
 may be working on the mechanism. With it off the station still follows the

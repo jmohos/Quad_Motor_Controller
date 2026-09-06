@@ -42,6 +42,7 @@ struct Snapshot {
     uint8_t  homePhase[Board::NUM_MOTORS];        // HomePhase
     bool     homed[Board::NUM_MOTORS];            // reference established
     bool     homeEligible[Board::NUM_MOTORS];     // configured to home at boot
+    uint16_t endstopHits[Board::NUM_MOTORS];      // unexpected strikes since boot
     bool     estopHalted;          // true = E-stop line at halt level
     bool     linkOnline;           // AnimCom master present (simulated until Phase 6)
 
