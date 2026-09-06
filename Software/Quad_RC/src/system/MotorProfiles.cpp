@@ -54,38 +54,34 @@ static const MotorProfile kProfiles[] = {
 //  BTS7960 half-bridge pair + AS5600 magnetic encoder + home switch,
 //  driving a 12 V windshield wiper gearmotor.
 //
-//  NOT YET BENCH-VERIFIED - these are starting values, not measurements.
-//  Two assumptions worth checking before trusting them:
+//  Bench-tuned on the test fixture (Sept 2026). Both original assumptions
+//  held: the AS5600 magnet is on the OUTPUT shaft, so 4096 counts is one
+//  output revolution and gearRatio is 1.0. If a build instead puts the magnet
+//  on the motor shaft ahead of the gearbox, set gearRatio to the real
+//  reduction - typically 60-90:1 for a wiper.
 //
-//   1. The AS5600 magnet is on the OUTPUT shaft (the usual arrangement for a
-//      wiper motor, where the whole sweep is well under one revolution).
-//      That gives 4096 counts per output rev and gearRatio 1.0. If the
-//      magnet is instead on the motor shaft ahead of the gearbox, set
-//      gearRatio to the real reduction - typically 60-90:1 for a wiper.
-//   2. velKp/Ki/Kd are PICO gains here (deg/s error -> duty percent), NOT
-//      Roboclaw gains. They are set low on purpose: tune upward until the
-//      axis tracks without hunting. Copying a Roboclaw profile's gains into
-//      a BTS channel is meaningless.
+//  velKp/Ki/Kd are PICO gains here (deg/s error -> duty percent), NOT
+//  Roboclaw gains; the two are not interchangeable between backends.
+//  velMaxQpps is unused by the BTS backend and left at a nominal value.
 //
-//  velMaxQpps is unused by the BTS backend (it scales the Roboclaw's own PID)
-//  and is left at a nominal value.
-//
-//  A typical 12 V wiper motor runs ~45 RPM at the output = ~270 deg/s, so the
-//  85 deg/s clamp and 30 deg/s traverse are deliberately well below its
-//  capability for a figure that should move deliberately rather than quickly.
+//  invert and encInvert are WIRING-specific, not motor-specific: they record
+//  how this fixture's motor leads and magnet happen to be oriented. Re-verify
+//  them per build with an open-loop duty jog (guide step 6) - a different
+//  wiper motor may need neither, or only one.
 // =============================================================================
 {
     .name    = "bts-wiper",
-    .summary = "BTS7960 + AS5600 encoder + home switch, 12V wiper motor (starting values, untuned)",
+    .summary = "BTS7960 + AS5600 encoder + home switch, 12V wiper motor (bench-tuned)",
     .settings = {
         .motorType   = (uint8_t)MotorType::BTS7960,
         .encoderType = (uint8_t)EncoderType::AS5600,
         .endstopType = (uint8_t)EndstopType::LIMIT_SWITCH,
         .homeOnStart = 0,
         .homeDir     = (uint8_t)HomeDir::CCW,
-        .invert      = 0,
+        .invert      = 1,                  // wiring-specific, see note above
         .jogMode     = (uint8_t)JogMode::VELOCITY,
         .idleHold    = 0,                  // note: coast brakes on BTS wiring
+        .encInvert   = 1,                  // wiring-specific, see note above
 
         .homeSpeedDps         = 10.0f,
         .homeTimeoutS         = 60.0f,
@@ -95,16 +91,16 @@ static const MotorProfile kProfiles[] = {
         .countsPerRev = 4096,              // AS5600 is 12-bit, one turn
         .gearRatio    = 1.0f,              // magnet on the output shaft
 
-        .velKp = 0.50f, .velKi = 0.20f, .velKd = 0.0f,   // Pico gains, duty %
+        .velKp = 1.10f, .velKi = 0.10f, .velKd = 0.0f,   // Pico gains, duty %
         .velMaxQpps = 4096,                // unused on this backend
 
-        .posKp = 3.0f, .posKi = 0.0f, .posKd = 0.0f,
+        .posKp = 3.0f, .posKi = 0.50f, .posKd = 0.0f,
 
         .travelMinDeg = 0.0f, .travelMaxDeg = 180.0f,
-        .traverseVelDps = 30.0f,
+        .traverseVelDps = 180.0f,
 
         .accelDps2 = 200.0f,
-        .maxVelDps = 85.0f,
+        .maxVelDps = 360.0f,
     },
 },
 };

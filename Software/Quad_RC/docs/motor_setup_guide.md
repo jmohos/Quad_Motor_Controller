@@ -28,7 +28,7 @@ cfg save                        # persist
 | Profile | Hardware | Status |
 |---|---|---|
 | `rc-wheelchair` | Roboclaw + quadrature encoder + home switch, 12 V wheelchair gearmotor | bench-verified |
-| `bts-wiper` | BTS7960 + AS5600 encoder + home switch, 12 V wiper motor | starting values, untuned |
+| `bts-wiper` | BTS7960 + AS5600 encoder + home switch, 12 V wiper motor | bench-tuned |
 
 A profile sets one motor channel only — station identity and servos are
 untouched — and writes nothing to flash until `cfg save`, so trying one
