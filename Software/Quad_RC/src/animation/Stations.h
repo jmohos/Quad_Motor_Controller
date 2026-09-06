@@ -13,6 +13,10 @@
 //   * VELOCITY steps give deg/s.
 //   * speed[] is the traverse rate in deg/s for a POSITION move; 0 means
 //     use that motor's configured traversevel.
+//   * Servos work the same way: an absolute angle clamped to their min/max,
+//     with a per-step slew rate (0 = their configured slew). A step that
+//     waits for arrival waits for the servos too, so all four channels stay
+//     on the same beat.
 //
 //  Show intensity (0-200 %, from the animation controller) scales SPEED only:
 //  targets are always reached, the figure just moves slower or faster. Dwell
@@ -24,20 +28,34 @@
 
 enum class AnimAct : uint8_t {
     NONE = 0,    // leave this motor alone (idle policy applies)
-    POSITION,    // move to a fraction of travel
+    POSITION,    // move to an absolute angle
     VELOCITY,    // spin at deg/s
     STOP,        // actively hold zero speed
 };
 
+// Servos (motors 3/4) are position-only by nature and hold whatever they
+// were last told, so they need just two cases.
+enum class ServoAct : uint8_t {
+    NONE = 0,    // leave the servo where it is (it holds its last angle)
+    MOVE,        // slew to an absolute angle
+};
+
 struct AnimStep {
+    // High-power motors 1/2
     AnimAct  act[Board::NUM_MOTORS];
     float    deg[Board::NUM_MOTORS];        // POSITION: absolute degrees
                                             // VELOCITY: deg/s
     float    speed[Board::NUM_MOTORS];      // POSITION traverse deg/s @100%;
                                             // 0 = use the motor's traversevel
-    bool     servoSet[Board::NUM_SERVOS];
+
+    // Servos 3/4 - same shape, so a step reads uniformly across all four
+    ServoAct servoAct[Board::NUM_SERVOS];
     float    servoDeg[Board::NUM_SERVOS];   // absolute degrees
-    uint32_t durationMs;                    // 0 = advance when motors arrive
+    float    servoSpeed[Board::NUM_SERVOS]; // deg/s @100%; 0 = configured slew
+
+    uint32_t durationMs;                    // 0 = advance when ALL commanded
+                                            // channels have arrived, servos
+                                            // included
 };
 
 // Sentinel for a step that never advances on its own (continuous motion).

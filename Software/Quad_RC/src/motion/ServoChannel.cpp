@@ -29,8 +29,9 @@ void ServoChannel::update(float dt) {
     if (!_attached) return;
     const ServoSettings& sv = Settings::d.servo[_idx];
 
-    if (sv.slewDpsMax > 0.0f) {
-        float step = sv.slewDpsMax * dt;
+    float slew = (_slewOverride > 0.0f) ? _slewOverride : sv.slewDpsMax;
+    if (slew > 0.0f) {
+        float step = slew * dt;
         if      (_actual < _target) _actual = min(_actual + step, _target);
         else if (_actual > _target) _actual = max(_actual - step, _target);
     } else {

@@ -457,7 +457,39 @@ adding a station is a table entry, not new code. Currently defined:
 | 6 | Robot | both motors sweep 0 → 180° with a 1 s hold at each end, servos mirror |
 | 7 | Meter | motor 1 sweeps to 180°, holds 2 s, returns to 0°, holds 1.5 s |
 
-How a program is written:
+How a program is written — **all four channels in every step**. Each field
+is an array indexed by channel: `[0]`/`[1]` are motors 1/2, and the servo
+arrays are servos 3/4.
+
+```
+.act        motor: POSITION | VELOCITY | STOP | NONE (goes limp - idle policy)
+.deg        motor: absolute degrees (POSITION) or deg/s (VELOCITY)
+.speed      motor: traverse deg/s at 100% intensity; 0 = its traversevel
+.servoAct   servo: MOVE | NONE (holds its current angle)
+.servoDeg   servo: absolute degrees
+.servoSpeed servo: slew deg/s at 100% intensity; 0 = its configured slew
+.durationMs 0 = until every commanded channel arrives (servos included)
+            n = hold n milliseconds
+            ANIM_FOREVER = never advance (continuous motion)
+```
+
+**Channels are independent within a step and synchronised by the step.**
+Writing different targets per channel gives counter-motion that still lands
+together — station 6 sweeps the head one way while the arms go the other,
+with each servo following its own motor. The program never advances to the
+next beat until the current one's end condition is met, so no channel drifts
+out of phase with the others even at different speeds.
+
+Two details that catch people out:
+
+- `NONE` on a **motor** means "leave it alone", so it follows its idle
+  policy and goes limp. To hold a motor still while another moves, repeat
+  its current target as a `POSITION` step, or use `STOP`. `NONE` on a
+  **servo** simply holds its last angle, since servos hold by nature.
+- Both motors share one timeline. To give one channel more beats than
+  another, express it on the common timeline with holds.
+
+Other program facts:
 
 - **Position steps are absolute degrees** on the output shaft, and each
   step names its own traverse speed in deg/s (0 = use the motor's
