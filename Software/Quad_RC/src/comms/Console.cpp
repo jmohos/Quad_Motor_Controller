@@ -95,11 +95,30 @@ const char* g_fwVer  = "";
 } // namespace
 
 static const char* animStateName(uint8_t s);
+static void warnEncInvert(const char* key);
 
 // homespeed, homedist and hometimeout are coupled: the timeout covers the
 // whole homing sequence, so it must outlast the worst-case seek at the
 // configured creep speed. Getting this wrong aborts a perfectly healthy
 // home, so say so at the moment a related value changes.
+// encinvert corrects an encoder that counts against its motor, but only where
+// the Pico closes the loop. On a Roboclaw the velocity loop runs inside the
+// controller against its own encoder, so flipping our copy of the reading
+// would make the console look right while the controller still winds up into
+// a runaway - and would blind the runaway detector at the same time.
+static void warnEncInvert(const char* key) {
+    if (!strstr(key, "encinvert")) return;
+    uint8_t m = (key[1] == '2') ? 1 : 0;
+    if (m >= Board::NUM_MOTORS) return;
+    if (!Settings::d.motor[m].encInvert) return;
+    if (Settings::d.motor[m].motorType != (uint8_t)MotorType::ROBOCLAW) return;
+
+    Serial.printf("  warning: m%u is a roboclaw channel - encinvert is IGNORED there.\r\n", m + 1);
+    Serial.println("  The Roboclaw closes its own velocity loop on its own encoder, so a");
+    Serial.println("  backwards encoder must be fixed in hardware: swap that encoder's A/B");
+    Serial.println("  leads, or swap the motor leads. encinvert applies to bts7960 only.");
+}
+
 static void warnHomingConsistency(const char* key) {
     if (!strstr(key, "home")) return;
     uint8_t m = (key[1] == '2') ? 1 : 0;
@@ -147,6 +166,7 @@ void Console::buildFieldTable() {
         addField(pre, "homeonstart", Field::EN,  &ms.homeOnStart, kBoolNames, 2);
         addField(pre, "homedir",     Field::EN,  &ms.homeDir,     kHomeDirNames, 2);
         addField(pre, "invert",      Field::EN,  &ms.invert,      kBoolNames, 2);
+        addField(pre, "encinvert",   Field::EN,  &ms.encInvert,   kBoolNames, 2);
         addField(pre, "jog",         Field::EN,  &ms.jogMode,     kJogModeNames, 3);
         addField(pre, "idle",        Field::EN,  &ms.idleHold,    kIdleNames, 2);
         addField(pre, "homespeed",   Field::F32, &ms.homeSpeedDps);
@@ -448,6 +468,7 @@ void Console::cmdCfg(int argc, char** argv) {
             printFieldValue(g_fields[i]);
             Serial.println("  (RAM only - 'cfg save' to persist)");
             warnHomingConsistency(g_fields[i].key);
+            warnEncInvert(g_fields[i].key);
             return;
         }
         Serial.printf("unknown key '%s' - 'cfg show' lists keys\r\n", argv[2]);
