@@ -667,31 +667,39 @@ faulted first.
 
 | Key | Unit / values | Meaning |
 |---|---|---|
-| `station` | 1–254 | AnimCom RS485 station ID; selects the animation program |
-| `rcaddr` | 128 default | Roboclaw packet-serial address |
-| `autorun` | off, on | off = stay as last commanded when the master is silent; on = perform locally |
-| `mN.type` | roboclaw, bts7960, none | drive electronics, or `none` if no motor is fitted |
-| `mN.encoder` | quad, as5600, none | feedback source |
-| `mN.endstop` | none, switch | homing/limit switch fitted |
-| `mN.cpr` | counts | encoder PPR × 4, per motor shaft rev |
-| `mN.gearratio` | ratio | motor revs per output rev |
-| `mN.invert` | off, on | flip logical direction — command **and** feedback together |
-| `mN.encinvert` | off, on | flip feedback **only**, to fix an encoder counting against its motor (bts7960 only) |
-| `mN.idle` | coast, hold | behavior when nothing commands the motor |
-| `mN.velkp/ki/kd` | float | velocity PID — Roboclaw's own gains (pushed at boot) on `roboclaw`, Pico gains on `bts7960` |
-| `mN.velmaxqpps` | QPPS | free-run speed from autotune (scales PID) |
-| `mN.poskp/ki/kd` | float | Pico position outer-loop PID |
-| `mN.travelmin/max` | deg | position-command clamp |
-| `mN.traversevel` | deg/s | default position-move speed |
-| `mN.accel` | deg/s² | accel/decel ramp on all velocity commands |
-| `mN.maxvel` | deg/s | absolute speed clamp |
-| `mN.jog` | duty, vel, pos | manual-mode knob behavior |
-| `mN.homeonstart` | off, on | home this motor during startup |
-| `mN.homedir` | cw, ccw | homing seek direction |
-| `mN.homespeed` | deg/s | homing creep speed |
-| `mN.hometimeout` | s | homing abort limit |
-| `mN.homedist` | deg | homing travel abort limit |
-| `mN.homeoffset` | deg | advance this far off the switch after tripping; that point becomes 0° |
-| `sN.min/max` | deg | servo command clamp (s3, s4) |
-| `sN.startup` | deg | servo startup position |
-| `sN.slew` | deg/s | servo max slew rate |
+**Applies to** marks settings that are backend-specific. A setting marked
+`roboclaw` does nothing on a `bts7960` channel and vice versa — `cfg show`
+flags them too, and says `NOT USED as configured` when one is inert for the
+way that channel is actually set up.
+
+| Key | Unit / values | Applies to | Meaning |
+|---|---|---|---|
+| `station` | 1–254 | both | AnimCom RS485 station ID; selects the animation program |
+| `rcaddr` | 128 default | **roboclaw** | Roboclaw packet-serial address |
+| `autorun` | off, on | both | off = stay as last commanded when the master is silent; on = perform locally |
+| `endstophit` | rehome, fault, warn | both | what to do when a homed axis strikes its switch |
+| `mN.type` | roboclaw, bts7960, none | both | drive electronics, or `none` if no motor is fitted |
+| `mN.encoder` | quad, as5600, none | both | feedback source — `quad` is read via the Roboclaw, `as5600` via the Pico's I²C |
+| `mN.endstop` | none, switch | both | homing/limit switch fitted |
+| `mN.cpr` | counts | both | encoder counts per motor shaft rev — quadrature PPR × 4, or 4096 for an AS5600 |
+| `mN.gearratio` | ratio | both | motor revs per output rev |
+| `mN.invert` | off, on | both | flip logical direction — command **and** feedback together |
+| `mN.encinvert` | off, on | **bts7960** | flip feedback **only**, to fix an encoder counting against its motor. Ignored on roboclaw, where it must be fixed in hardware |
+| `mN.idle` | coast, hold | *differs* | behavior when nothing commands the motor. On bts7960 `coast` still brakes — the board does not route the driver enables |
+| `mN.velkp/ki/kd` | float | *differs* | roboclaw: the **Roboclaw's own** gains, pushed to it at boot. bts7960: **Pico** gains mapping deg/s error → duty %. Not interchangeable |
+| `mN.velmaxqpps` | QPPS | **roboclaw** | free-run speed from autotune; scales the Roboclaw's PID. Unused on bts7960 |
+| `mN.poskp/ki/kd` | float | both | Pico position outer-loop PID |
+| `mN.travelmin/max` | deg | both | position-command clamp; also the safety clamp for animation steps |
+| `mN.traversevel` | deg/s | both | default position-move speed |
+| `mN.accel` | deg/s² | both | accel/decel ramp on all velocity commands |
+| `mN.maxvel` | deg/s | both | absolute speed clamp |
+| `mN.jog` | duty, vel, pos | both | manual-mode knob behavior |
+| `mN.homeonstart` | off, on | both | home this motor during startup |
+| `mN.homedir` | cw, ccw | both | homing seek direction |
+| `mN.homespeed` | deg/s | both | homing creep speed |
+| `mN.hometimeout` | s | both | homing abort limit |
+| `mN.homedist` | deg | both | homing travel abort limit |
+| `mN.homeoffset` | deg | both | advance this far off the switch after tripping; that point becomes 0° |
+| `sN.min/max` | deg | both | servo command clamp (s3, s4) |
+| `sN.startup` | deg | both | servo startup position |
+| `sN.slew` | deg/s | both | servo max slew rate |
