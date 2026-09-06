@@ -667,10 +667,15 @@ faulted first.
 
 | Key | Unit / values | Meaning |
 |---|---|---|
-**Applies to** marks settings that are backend-specific. A setting marked
-`roboclaw` does nothing on a `bts7960` channel and vice versa — `cfg show`
-flags them too, and says `NOT USED as configured` when one is inert for the
-way that channel is actually set up.
+Where a setting's units or applicability depend on the driver, both are
+given below. `cfg show` prints only the one matching each channel's actual
+type, so you see the real engineering unit for the hardware in front of you:
+
+```
+m1.velkp        = 1.100      # BTS: Pico gain, %duty per deg/s
+m1.velmaxqpps   = 4096       # BTS: unused - maxvel is the speed clamp here
+m1.idle         = coast      # BTS: coast still BRAKES - driver enables are not routed
+```
 
 | Key | Unit / values | Applies to | Meaning |
 |---|---|---|---|
@@ -681,13 +686,15 @@ way that channel is actually set up.
 | `mN.type` | roboclaw, bts7960, none | both | drive electronics, or `none` if no motor is fitted |
 | `mN.encoder` | quad, as5600, none | both | feedback source — `quad` is read via the Roboclaw, `as5600` via the Pico's I²C |
 | `mN.endstop` | none, switch | both | homing/limit switch fitted |
-| `mN.cpr` | counts | both | encoder counts per motor shaft rev — quadrature PPR × 4, or 4096 for an AS5600 |
+| `mN.cpr` | counts | both | counts per motor shaft rev. **RC:** quadrature PPR × 4. **BTS:** 4096 for an AS5600 (12-bit, one turn) |
 | `mN.gearratio` | ratio | both | motor revs per output rev |
 | `mN.invert` | off, on | both | flip logical direction — command **and** feedback together |
-| `mN.encinvert` | off, on | **bts7960** | flip feedback **only**, to fix an encoder counting against its motor. Ignored on roboclaw, where it must be fixed in hardware |
-| `mN.idle` | coast, hold | *differs* | behavior when nothing commands the motor. On bts7960 `coast` still brakes — the board does not route the driver enables |
-| `mN.velkp/ki/kd` | float | *differs* | roboclaw: the **Roboclaw's own** gains, pushed to it at boot. bts7960: **Pico** gains mapping deg/s error → duty %. Not interchangeable |
-| `mN.velmaxqpps` | QPPS | **roboclaw** | free-run speed from autotune; scales the Roboclaw's PID. Unused on bts7960 |
+| `mN.encinvert` | off, on | **bts7960** | **BTS:** flips the AS5600 sign only. **RC:** ignored — swap encoder A/B or motor leads instead |
+| `mN.idle` | coast, hold | *both, differs* | **RC:** `coast` removes drive, shaft free. **BTS:** `coast` still **brakes** — the board does not route the driver enables |
+| `mN.velkp` | gain | *both, differs* | **RC:** Roboclaw gain, QPPS domain, pushed to the controller. **BTS:** Pico gain, **%duty per deg/s** |
+| `mN.velki` | gain | *both, differs* | **RC:** as above. **BTS:** Pico gain, **%duty per deg** of accumulated error |
+| `mN.velkd` | gain | *both, differs* | **RC:** as above. **BTS:** Pico gain, **%duty per deg/s²** |
+| `mN.velmaxqpps` | QPPS | **roboclaw** | **RC:** encoder counts/sec free-run from autotune; scales the Roboclaw PID. **BTS:** unused — `maxvel` is the clamp |
 | `mN.poskp/ki/kd` | float | both | Pico position outer-loop PID |
 | `mN.travelmin/max` | deg | both | position-command clamp; also the safety clamp for animation steps |
 | `mN.traversevel` | deg/s | both | default position-move speed |
