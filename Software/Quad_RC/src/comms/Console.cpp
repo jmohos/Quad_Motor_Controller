@@ -4,6 +4,7 @@
 #include "../board/Board.h"
 #include "../drivers/EstopOutput.h"
 #include "../system/Faults.h"
+#include "../system/MotorProfiles.h"
 #include "../system/Settings.h"
 #include "../system/SharedState.h"
 #include "../system/StateMachine.h"
@@ -269,6 +270,7 @@ void Console::handleLine(char* line) {
     }
     else if (strcasecmp(argv[0], "sim")    == 0) cmdSim(argc, argv);
     else if (strcasecmp(argv[0], "anim")   == 0) cmdAnim();
+    else if (strcasecmp(argv[0], "preset") == 0) cmdPreset(argc, argv);
     else if (strcasecmp(argv[0], "reboot") == 0) { Serial.println("rebooting..."); Serial.flush(); rp2040.reboot(); }
     else Serial.printf("unknown command '%s' - type 'help'\r\n", argv[0]);
 }
@@ -283,6 +285,8 @@ void Console::cmdHelp() {
     Serial.println("cfg save                  persist settings to flash");
     Serial.println("cfg load                  reload last saved settings");
     Serial.println("cfg defaults              factory defaults (RAM only)");
+    Serial.println("preset                    list known motor profiles");
+    Serial.println("preset <name> m1|m2       load a whole motor config from a profile");
     Serial.println("manual on|off             enter/exit MANUAL_LOCAL_OP");
     Serial.println("jog m1|m2 vel|pos|duty <v>  jog a motor (MANUAL state only)");
     Serial.println("jog stop                  stop all jogs");
@@ -622,6 +626,46 @@ void Console::cmdSim(int argc, char** argv) {
     Serial.println("usage: sim link on|off          force the master link online for bench tests");
     Serial.println("       sim anim run|stop [pct]  inject a show command (overrides the master)");
     Serial.println("       sim anim off             release the override back to the master");
+}
+
+void Console::cmdPreset(int argc, char** argv) {
+    if (argc < 2) {
+        Serial.println("available motor profiles:");
+        for (uint8_t i = 0; i < motorProfiles_count(); i++) {
+            const MotorProfile* p = motorProfiles_at(i);
+            Serial.printf("  %-16s %s\r\n", p->name, p->summary);
+        }
+        Serial.println("usage: preset <name> m1|m2      (RAM only - 'cfg save' to persist)");
+        return;
+    }
+    if (argc < 3) { Serial.println("usage: preset <name> m1|m2"); return; }
+
+    const MotorProfile* p = motorProfiles_find(argv[1]);
+    if (!p) { Serial.printf("unknown profile '%s' - type 'preset' to list\r\n", argv[1]); return; }
+
+    uint8_t m;
+    if      (strcasecmp(argv[2], "m1") == 0) m = 0;
+    else if (strcasecmp(argv[2], "m2") == 0) m = 1;
+    else { Serial.println("motor must be m1 or m2"); return; }
+
+    // Refuse while something could be driving the motor: a profile swap
+    // changes counts-per-degree and travel limits under a live control loop.
+    Snapshot snap = SharedState::read();
+    if (StateMachine::state() == SysState::MANUAL_LOCAL_OP) {
+        Serial.println("refused - leave manual mode first ('manual off')");
+        return;
+    }
+    if (snap.animState == ANIMCOM_STATE_RUN_AUTO) {
+        Serial.println("refused - the animation is running ('sim anim stop')");
+        return;
+    }
+
+    Settings::d.motor[m] = p->settings;
+    Serial.printf("m%u loaded from profile '%s'\r\n", m + 1, p->name);
+    Serial.printf("  %s\r\n", p->summary);
+    Serial.println("  review with 'cfg show m<n>', then 'cfg save' to persist");
+    Serial.printf("  homeonstart is off - turn it on once m%u polarity and switch are verified\r\n",
+                  m + 1);
 }
 
 void Console::cmdEstop(int argc, char** argv) {

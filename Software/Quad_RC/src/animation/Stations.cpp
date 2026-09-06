@@ -38,12 +38,12 @@ static const AnimStep kGeneratorSteps[] = {
 
 // =============================================================================
 //  Station 6 - Robot
-//  Head (M1) and arms (M2) sweep 0 -> 180 deg together, pausing at each end.
+//  Head (M1) and arms (M2) sweep 0 -> 120 deg together, pausing at each end.
 //  Servos mirror the swing around centre.
 // =============================================================================
 static const AnimStep kRobotSteps[] = {
     {   .act      = {AnimAct::POSITION, AnimAct::POSITION},
-        .deg      = {180.0f, 180.0f},        // sweep out to 180 deg
+        .deg      = {120.0f, 120.0f},        // sweep out to 120 deg
         .speed    = {45.0f, 45.0f},          // deg/s at 100 % intensity
         .servoSet = {true, true},
         .servoDeg = {135.0f, 135.0f},
