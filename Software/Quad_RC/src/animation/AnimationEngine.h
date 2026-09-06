@@ -41,9 +41,11 @@ private:
                           MotorChannel* const* motors, ServoChannel* servos,
                           bool* motorDriven);
     static uint32_t arrivalTimeoutMs(const AnimStep& s, uint8_t intensity,
-                                     MotorChannel* const* motors);
+                                     MotorChannel* const* motors,
+                                     ServoChannel* servos);
     static bool stepComplete(const AnimStep& s, uint32_t nowMs,
-                             MotorChannel* const* motors);
+                             MotorChannel* const* motors,
+                             ServoChannel* servos);
     static void advance(uint32_t nowMs);
 
     static const StationProgram* _prog;

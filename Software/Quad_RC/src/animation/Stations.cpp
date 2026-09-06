@@ -3,20 +3,30 @@
 // =============================================================================
 //  Editing guide
 //
-//  Each step names its fields, so a table reads as choreography:
+//  Each step names its fields, so a table reads as choreography. All four
+//  channels appear in every step, and each array is indexed by channel:
+//  [0] and [1] are motors 1/2, servo arrays are servos 3/4.
 //
-//      .act      what each motor does this step: POSITION, VELOCITY, STOP,
-//                or NONE (leave it alone - it follows its idle policy)
-//      .deg      POSITION: absolute output-shaft DEGREES (clamped to the
-//                motor's travelmin..travelmax)
-//                VELOCITY: deg/s
-//      .speed    POSITION only: traverse rate in deg/s at 100 % intensity.
-//                0 = use that motor's configured traversevel
-//      .servoSet/.servoDeg   servos 3/4, absolute degrees
-//      .durationMs  how long this step lasts:
-//                     0             = until the motors arrive
+//      .act        motor 1/2: POSITION, VELOCITY, STOP, or NONE (leave it
+//                  alone - it follows its idle policy and goes limp)
+//      .deg        POSITION: absolute output-shaft DEGREES (clamped to the
+//                  motor's travelmin..travelmax)
+//                  VELOCITY: deg/s
+//      .speed      POSITION only: traverse rate in deg/s at 100 % intensity.
+//                  0 = use that motor's configured traversevel
+//      .servoAct   servo 3/4: MOVE, or NONE to leave it holding its angle
+//      .servoDeg   absolute degrees, clamped to that servo's min/max
+//      .servoSpeed slew rate in deg/s at 100 % intensity; 0 = configured slew
+//      .durationMs how long this step lasts:
+//                     0             = until every commanded channel arrives,
+//                                     servos included
 //                     n             = hold for n milliseconds
 //                     ANIM_FOREVER  = never advance (continuous motion)
+//
+//  Channels are independent WITHIN a step and synchronised BY the step: the
+//  program does not move to the next beat until this one's end condition is
+//  met, so writing different targets per channel gives counter-motion that
+//  still lands together.
 //
 //  Angles are what a figure actually does; the installer's travel limits act
 //  as the safety clamp. Show intensity scales speeds, never targets.
@@ -28,46 +38,54 @@
 //  Velocity only, so this works with encoder = none as well.
 // =============================================================================
 static const AnimStep kGeneratorSteps[] = {
-    {   .act      = {AnimAct::VELOCITY, AnimAct::VELOCITY},
-        .deg      = {60.0f, 60.0f},          // deg/s at 100 % intensity
-        .speed    = {0.0f, 0.0f},
-        .servoSet = {false, false},
-        .servoDeg = {0.0f, 0.0f},
+    {   .act        = {AnimAct::VELOCITY, AnimAct::VELOCITY},
+        .deg        = {60.0f, 60.0f},        // deg/s at 100 % intensity
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
         .durationMs = ANIM_FOREVER },
 };
 
 // =============================================================================
 //  Station 6 - Robot
-//  Head (M1) and arms (M2) sweep 0 -> 120 deg together, pausing at each end.
-//  Servos mirror the swing around centre.
+//  Head (M1) and arms (M2) counter-rotate: one sweeps out while the other
+//  returns, and each servo follows its own motor. Every channel is
+//  independent within a beat, and the beat waits for all four.
 // =============================================================================
 static const AnimStep kRobotSteps[] = {
-    {   .act      = {AnimAct::POSITION, AnimAct::POSITION},
-        .deg      = {120.0f, 120.0f},        // sweep out to 120 deg
-        .speed    = {45.0f, 45.0f},          // deg/s at 100 % intensity
-        .servoSet = {true, true},
-        .servoDeg = {135.0f, 135.0f},
-        .durationMs = 0 },                   // until both arrive
+    // Beat 1: arms out, head home; servos follow their own motor.
+    {   .act        = {AnimAct::POSITION, AnimAct::POSITION},
+        .deg        = {0.0f,   120.0f},      // head home, arms out
+        .speed      = {45.0f,  45.0f},       // deg/s at 100 % intensity
+        .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
+        .servoDeg   = {45.0f,  135.0f},      // servo 3 with head, 4 with arms
+        .servoSpeed = {60.0f,  60.0f},       // deg/s at 100 % intensity
+        .durationMs = 0 },                   // until all four arrive
 
-    {   .act      = {AnimAct::STOP, AnimAct::STOP},
-        .deg      = {0.0f, 0.0f},
-        .speed    = {0.0f, 0.0f},
-        .servoSet = {false, false},
-        .servoDeg = {0.0f, 0.0f},
+    {   .act        = {AnimAct::STOP, AnimAct::STOP},
+        .deg        = {0.0f, 0.0f},
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},   // hold where they are
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
         .durationMs = 1000 },                // hold 1 s
 
-    {   .act      = {AnimAct::POSITION, AnimAct::POSITION},
-        .deg      = {0.0f, 0.0f},            // sweep home to 0 deg
-        .speed    = {45.0f, 45.0f},
-        .servoSet = {true, true},
-        .servoDeg = {45.0f, 45.0f},
+    // Beat 3: the mirror image.
+    {   .act        = {AnimAct::POSITION, AnimAct::POSITION},
+        .deg        = {120.0f, 0.0f},        // head out, arms home
+        .speed      = {45.0f,  45.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
+        .servoDeg   = {135.0f, 45.0f},
+        .servoSpeed = {60.0f,  60.0f},
         .durationMs = 0 },
 
-    {   .act      = {AnimAct::STOP, AnimAct::STOP},
-        .deg      = {0.0f, 0.0f},
-        .speed    = {0.0f, 0.0f},
-        .servoSet = {false, false},
-        .servoDeg = {0.0f, 0.0f},
+    {   .act        = {AnimAct::STOP, AnimAct::STOP},
+        .deg        = {0.0f, 0.0f},
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
         .durationMs = 1000 },
 };
 
@@ -77,32 +95,36 @@ static const AnimStep kRobotSteps[] = {
 //  M2 is unused and follows its idle policy.
 // =============================================================================
 static const AnimStep kMeterSteps[] = {
-    {   .act      = {AnimAct::POSITION, AnimAct::NONE},
-        .deg      = {180.0f, 0.0f},          // needle to full scale
-        .speed    = {90.0f, 0.0f},           // fast deflection
-        .servoSet = {false, false},
-        .servoDeg = {0.0f, 0.0f},
+    {   .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {180.0f, 0.0f},        // needle to full scale
+        .speed      = {90.0f, 0.0f},         // fast deflection
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
         .durationMs = 0 },
 
-    {   .act      = {AnimAct::STOP, AnimAct::NONE},
-        .deg      = {0.0f, 0.0f},
-        .speed    = {0.0f, 0.0f},
-        .servoSet = {false, false},
-        .servoDeg = {0.0f, 0.0f},
+    {   .act        = {AnimAct::STOP, AnimAct::NONE},
+        .deg        = {0.0f, 0.0f},
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
         .durationMs = 2000 },                // hold at full scale
 
-    {   .act      = {AnimAct::POSITION, AnimAct::NONE},
-        .deg      = {0.0f, 0.0f},            // fall back to zero
-        .speed    = {45.0f, 0.0f},           // slower return
-        .servoSet = {false, false},
-        .servoDeg = {0.0f, 0.0f},
+    {   .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {0.0f, 0.0f},          // fall back to zero
+        .speed      = {45.0f, 0.0f},         // slower return
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
         .durationMs = 0 },
 
-    {   .act      = {AnimAct::STOP, AnimAct::NONE},
-        .deg      = {0.0f, 0.0f},
-        .speed    = {0.0f, 0.0f},
-        .servoSet = {false, false},
-        .servoDeg = {0.0f, 0.0f},
+    {   .act        = {AnimAct::STOP, AnimAct::NONE},
+        .deg        = {0.0f, 0.0f},
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
         .durationMs = 1500 },
 };
 

@@ -39,7 +39,8 @@ static float clampToTravel(uint8_t m, float deg) {
 // forever, so a motor that can never arrive - one with no mechanism fitted,
 // or a stalled axis - hangs the whole program instead of timing out.
 uint32_t AnimationEngine::arrivalTimeoutMs(const AnimStep& s, uint8_t intensity,
-                                           MotorChannel* const* motors) {
+                                           MotorChannel* const* motors,
+                                           ServoChannel* servos) {
     float scale = (float)intensity * 0.01f;
     uint32_t worst = 0;
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
@@ -48,6 +49,16 @@ uint32_t AnimationEngine::arrivalTimeoutMs(const AnimStep& s, uint8_t intensity,
         float base = (s.speed[m] > 0.0f) ? s.speed[m] : ms.traverseVelDps;
         float vel  = max(kMinSpeedDps, base * scale);
         float dist = fabsf(clampToTravel(m, s.deg[m]) - motors[m]->positionDeg());
+        uint32_t est = (uint32_t)((dist / max(vel, 1.0f)) * 1000.0f * 2.0f)
+                       + kArriveMarginMs;
+        if (est > worst) worst = est;
+    }
+    for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
+        if (s.servoAct[v] != ServoAct::MOVE) continue;
+        const ServoSettings& sv = Settings::d.servo[v];
+        float base = (s.servoSpeed[v] > 0.0f) ? s.servoSpeed[v] : sv.slewDpsMax;
+        float vel  = max(kMinSpeedDps, base * scale);
+        float dist = fabsf(s.servoDeg[v] - servos[v].actual());
         uint32_t est = (uint32_t)((dist / max(vel, 1.0f)) * 1000.0f * 2.0f)
                        + kArriveMarginMs;
         if (est > worst) worst = est;
@@ -94,12 +105,19 @@ void AnimationEngine::applyStep(const AnimStep& s, uint8_t intensity,
     }
 
     for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
-        if (s.servoSet[v]) servos[v].setTarget(s.servoDeg[v]);
+        if (s.servoAct[v] != ServoAct::MOVE) continue;
+        // Intensity scales servo speed exactly as it scales motor speed, so
+        // a slowed show keeps all four channels in proportion.
+        float slew = (s.servoSpeed[v] > 0.0f) ? s.servoSpeed[v] * scale : 0.0f;
+        if (slew > 0.0f) slew = max(slew, kMinSpeedDps);
+        servos[v].setSlewOverride(slew);
+        servos[v].setTarget(s.servoDeg[v]);
     }
 }
 
 bool AnimationEngine::stepComplete(const AnimStep& s, uint32_t nowMs,
-                                   MotorChannel* const* motors) {
+                                   MotorChannel* const* motors,
+                                   ServoChannel* servos) {
     if (s.durationMs == ANIM_FOREVER) return false;        // continuous motion
     if (s.durationMs > 0) return (nowMs - _stepStartMs) >= s.durationMs;
 
@@ -115,6 +133,11 @@ bool AnimationEngine::stepComplete(const AnimStep& s, uint32_t nowMs,
         if (Settings::d.motor[m].encoderType == (uint8_t)EncoderType::NONE) continue;
         float targetDeg = clampToTravel(m, s.deg[m]);
         if (fabsf(motors[m]->positionDeg() - targetDeg) > kArriveTolDeg) return false;
+    }
+    // Servos share the beat: a step does not advance until they land either.
+    for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
+        if (s.servoAct[v] != ServoAct::MOVE) continue;
+        if (!servos[v].atTarget()) return false;
     }
     return true;
 }
@@ -144,7 +167,10 @@ void AnimationEngine::update(float dt, uint32_t nowMs,
             }
         }
         for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
-            if (show.servoSet[v]) servos[v].setTarget(show.servoDeg[v]);
+            if (show.servoSet[v]) {
+                servos[v].setSlewOverride(0.0f);   // master manual: configured slew
+                servos[v].setTarget(show.servoDeg[v]);
+            }
         }
         _stepEntered = false;      // restart the program on the next RUN_AUTO
         _step = 0;
@@ -157,7 +183,10 @@ void AnimationEngine::update(float dt, uint32_t nowMs,
             _step = 0;
             _stepEntered = false;
         }
-        for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) servos[v].goStartup();
+        for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
+            servos[v].setSlewOverride(0.0f);   // drop any per-step rate
+            servos[v].goStartup();
+        }
         return;                    // motors left to the idle policy
     }
 
@@ -168,12 +197,12 @@ void AnimationEngine::update(float dt, uint32_t nowMs,
         _stepStartMs = nowMs;
         _stepEntered = true;
         // Deadline is fixed on entry - see arrivalTimeoutMs().
-        _stepDeadlineMs = nowMs + arrivalTimeoutMs(s, show.intensity, motors);
+        _stepDeadlineMs = nowMs + arrivalTimeoutMs(s, show.intensity, motors, servos);
         applyStep(s, show.intensity, motors, servos, motorDriven);
     } else {
         // Re-assert continuously: channels are level-driven, and intensity
         // changes from the master take effect mid-step.
         applyStep(s, show.intensity, motors, servos, motorDriven);
-        if (stepComplete(s, nowMs, motors)) advance(nowMs);
+        if (stepComplete(s, nowMs, motors, servos)) advance(nowMs);
     }
 }
