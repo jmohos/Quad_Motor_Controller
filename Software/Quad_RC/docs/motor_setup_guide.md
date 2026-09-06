@@ -12,6 +12,36 @@ filters one group.
 
 ---
 
+## 0. Start from a profile if your hardware is already known
+
+Complete configurations for known motor/driver combinations live in
+[`src/system/MotorProfiles.cpp`](../src/system/MotorProfiles.cpp) and load
+with one command:
+
+```
+preset                          # list what is available
+preset rc-wheelchair m1         # load a whole motor config into m1
+cfg show m1                     # review it
+cfg save                        # persist
+```
+
+| Profile | Hardware | Status |
+|---|---|---|
+| `rc-wheelchair` | Roboclaw + quadrature encoder + home switch, 12 V wheelchair gearmotor | bench-verified |
+| `bts-wiper` | BTS7960 + AS5600 encoder + home switch, 12 V wiper motor | starting values, untuned |
+
+A profile sets one motor channel only — station identity and servos are
+untouched — and writes nothing to flash until `cfg save`, so trying one
+costs nothing. Every profile leaves `homeonstart` **off**; turn it on after
+verifying polarity and the switch (step 6 and the dual-motor bring-up
+order).
+
+Loading a profile still leaves two things to do: the velocity PID and QPPS
+are specific to the individual motor, so run a Motion Studio autotune for
+that channel (step 5), and set `travelmax` to the mechanism's real limit.
+If your hardware is not listed, work through the steps below and then
+consider adding a profile so the next board is one command.
+
 ## 1. Roboclaw provisioning (Motion Studio, once per unit)
 
 Do this over the Roboclaw's own USB port. These settings live in the Roboclaw
