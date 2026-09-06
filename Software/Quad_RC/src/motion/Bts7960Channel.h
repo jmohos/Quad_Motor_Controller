@@ -55,7 +55,8 @@ public:
 
 private:
     float countsPerDeg() const;
-    float signf() const;
+    float signf() const;      // command direction (invert)
+    float fbSignf() const;    // feedback direction (invert XOR encInvert)
     bool  hasEncoder() const;
 
     uint8_t     _m;

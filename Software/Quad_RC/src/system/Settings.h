@@ -37,9 +37,17 @@ struct MotorSettings {
     uint8_t  endstopType;          // EndstopType
     uint8_t  homeOnStart;          // 0/1
     uint8_t  homeDir;              // HomeDir
-    uint8_t  invert;               // 0/1 - flip drive + feedback sign
+    uint8_t  invert;               // 0/1 - flip drive AND feedback together:
+                                   // redefines which way is "forward" for the
+                                   // mechanism, leaving the two consistent
     uint8_t  jogMode;              // JogMode - manual-screen knob behavior
     uint8_t  idleHold;             // idle (no active command): 0=coast free, 1=servo-hold 0 vel
+    uint8_t  encInvert;            // v6: flip FEEDBACK ONLY, to correct an
+                                   // encoder that counts against its motor.
+                                   // BTS7960 only - see Bts7960Channel; on a
+                                   // Roboclaw the loop is closed inside the
+                                   // controller, so polarity must be fixed in
+                                   // hardware and this is ignored.
 
     float    homeSpeedDps;         // creep speed toward endstop
     float    homeTimeoutS;         // abort homing after this long
@@ -109,5 +117,5 @@ public:
     static bool consumeFlashStall();
 
     static constexpr uint32_t kMagic   = 0x514D4332u;  // "QMC2"
-    static constexpr uint16_t kVersion = 5;   // v4 blobs migrate in load()
+    static constexpr uint16_t kVersion = 6;   // v5 blobs migrate in load()
 };

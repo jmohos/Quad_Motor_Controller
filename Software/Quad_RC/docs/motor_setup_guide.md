@@ -134,15 +134,33 @@ cfg save
 
 Convention: positive command = encoder counts up = `pos` increases.
 
-1. In Motion Studio (or with `jog m1 duty 10`), drive gently forward.
-2. If the encoder counts *down* under forward drive, swap the encoder A/B
-   leads (preferred — fix it physically) or swap the motor leads.
-3. If counting is consistent but "forward" is backwards for the *mechanism*
-   (figure turns left when it should turn right), flip it logically:
+There are **two independent** things to get right, and one setting for each:
 
-```
-cfg set m1.invert on
-```
+| Problem | Symptom | Fix |
+|---|---|---|
+| Motor and encoder disagree | Positive drive makes counts go **down**. Closed loop has positive feedback and runs away | Fix the *relationship* — see below |
+| The whole channel faces the wrong way | Drive and counts agree, but the figure moves the opposite way to the show | `cfg set m1.invert on` |
+
+`invert` flips command **and** feedback together, so it redefines which way
+is "forward" for the mechanism while leaving the two consistent. It cannot
+fix a disagreement between them — flipping both preserves the mismatch.
+
+To fix a disagreement:
+
+1. `manual on`, `jog m1 duty 10`, and watch `enc` in `mot` while it turns.
+   Positive duty must raise the count.
+2. If it falls, correct it by **one** of:
+   - **Quadrature (Roboclaw):** swap that encoder's A/B leads, or the motor
+     leads. This must be fixed in hardware — the Roboclaw closes its
+     velocity loop on its own encoder, so no firmware setting can help, and
+     `encinvert` is ignored on a roboclaw channel.
+   - **AS5600 (BTS7960):** `cfg set m1.encinvert on`. The AS5600 is I²C, so
+     there are no A/B leads to swap and its polarity is fixed by the magnet
+     and a DIR pin the board does not route — this setting is the remedy.
+     Swapping the motor leads works too.
+3. Re-check with the same duty jog before enabling closed loop; a remaining
+   disagreement trips `MOTOR RUNAWAY` within three seconds of a velocity or
+   position command.
 
 ## 7. Motion behavior
 
@@ -657,7 +675,8 @@ faulted first.
 | `mN.endstop` | none, switch | homing/limit switch fitted |
 | `mN.cpr` | counts | encoder PPR × 4, per motor shaft rev |
 | `mN.gearratio` | ratio | motor revs per output rev |
-| `mN.invert` | off, on | flip logical direction (command + feedback) |
+| `mN.invert` | off, on | flip logical direction — command **and** feedback together |
+| `mN.encinvert` | off, on | flip feedback **only**, to fix an encoder counting against its motor (bts7960 only) |
 | `mN.idle` | coast, hold | behavior when nothing commands the motor |
 | `mN.velkp/ki/kd` | float | velocity PID — Roboclaw's own gains (pushed at boot) on `roboclaw`, Pico gains on `bts7960` |
 | `mN.velmaxqpps` | QPPS | free-run speed from autotune (scales PID) |

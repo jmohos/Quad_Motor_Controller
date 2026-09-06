@@ -21,15 +21,15 @@ void Settings::begin() {
     }
 }
 
-// --- v4 layout, kept verbatim so existing boards migrate in place ----------
-// v5 adds homeOffsetDeg to MotorSettings. Only the immediately previous
-// version is carried; anything older loads factory defaults and raises the
-// NVM warning, which is what the setup guide tells the operator to expect.
+// --- v5 layout, kept verbatim so existing boards migrate in place ----------
+// v6 adds encInvert to MotorSettings. Only the immediately previous version
+// is carried; anything older loads factory defaults and raises the NVM
+// warning, which is what the setup guide tells the operator to expect.
 namespace {
-struct MotorSettingsV4 {
+struct MotorSettingsV5 {
     uint8_t  motorType, encoderType, endstopType, homeOnStart;
     uint8_t  homeDir, invert, jogMode, idleHold;
-    float    homeSpeedDps, homeTimeoutS, homeDistanceLimitDeg;
+    float    homeSpeedDps, homeTimeoutS, homeDistanceLimitDeg, homeOffsetDeg;
     int32_t  countsPerRev;
     float    gearRatio;
     float    velKp, velKi, velKd;
@@ -38,14 +38,15 @@ struct MotorSettingsV4 {
     float    travelMinDeg, travelMaxDeg, traverseVelDps;
     float    accelDps2, maxVelDps;
 };
-struct SettingsDataV4 {
+struct SettingsDataV5 {
     uint32_t magic;
     uint16_t version;
     uint8_t  stationId, rcAddr;
-    MotorSettingsV4 motor[Board::NUM_MOTORS];
+    MotorSettingsV5 motor[Board::NUM_MOTORS];
     ServoSettings   servo[Board::NUM_SERVOS];
     uint8_t  autoRun;
-    uint8_t  reserved[15];
+    uint8_t  endstopHitPolicy;     // carved from reserved without a bump
+    uint8_t  reserved[14];
     uint32_t crc;
 };
 } // namespace
@@ -63,16 +64,17 @@ bool Settings::load() {
         return true;
     }
 
-    if (hdr.version == 4) {
-        SettingsDataV4 old;
+    if (hdr.version == 5) {
+        SettingsDataV5 old;
         EEPROM.get(0, old);
-        if (old.crc != crc32(&old, sizeof(SettingsDataV4) - sizeof(uint32_t))) return false;
+        if (old.crc != crc32(&old, sizeof(SettingsDataV5) - sizeof(uint32_t))) return false;
         defaults();
         d.stationId = old.stationId;
         d.rcAddr    = old.rcAddr;
         d.autoRun   = old.autoRun;
+        d.endstopHitPolicy = old.endstopHitPolicy;
         for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-            const MotorSettingsV4& o = old.motor[m];
+            const MotorSettingsV5& o = old.motor[m];
             MotorSettings& n = d.motor[m];
             n.motorType = o.motorType;     n.encoderType = o.encoderType;
             n.endstopType = o.endstopType; n.homeOnStart = o.homeOnStart;
@@ -81,6 +83,7 @@ bool Settings::load() {
             n.homeSpeedDps = o.homeSpeedDps;
             n.homeTimeoutS = o.homeTimeoutS;
             n.homeDistanceLimitDeg = o.homeDistanceLimitDeg;
+            n.homeOffsetDeg = o.homeOffsetDeg;
             n.countsPerRev = o.countsPerRev;  n.gearRatio = o.gearRatio;
             n.velKp = o.velKp; n.velKi = o.velKi; n.velKd = o.velKd;
             n.velMaxQpps = o.velMaxQpps;
@@ -88,10 +91,10 @@ bool Settings::load() {
             n.travelMinDeg = o.travelMinDeg;  n.travelMaxDeg = o.travelMaxDeg;
             n.traverseVelDps = o.traverseVelDps;
             n.accelDps2 = o.accelDps2;        n.maxVelDps = o.maxVelDps;
-            // homeOffsetDeg keeps the defaults() value
+            // encInvert keeps the defaults() value (off)
         }
         for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) d.servo[s] = old.servo[s];
-        return true;   // 'cfg save' rewrites as v5
+        return true;   // 'cfg save' rewrites as v6
     }
 
     return false;
@@ -128,6 +131,7 @@ void Settings::defaults() {
         ms.homeOnStart = 0;
         ms.homeDir     = (uint8_t)HomeDir::CW;
         ms.invert      = 0;
+        ms.encInvert   = 0;
         ms.jogMode     = (uint8_t)JogMode::VELOCITY;
         ms.idleHold    = 0;   // fully free unless actively commanded
 

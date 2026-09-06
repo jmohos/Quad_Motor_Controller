@@ -26,6 +26,16 @@ float Bts7960Channel::signf() const {
     return Settings::d.motor[_m].invert ? -1.0f : 1.0f;
 }
 
+// Feedback carries the command inversion too - 'invert' redefines forward for
+// the whole channel - and then encInvert flips the encoder alone, which is how
+// a motor wired backwards relative to its AS5600 is corrected. The AS5600 is
+// I2C, so unlike a quadrature encoder there are no A/B leads to swap: without
+// this the only remedy would be rewiring the motor.
+float Bts7960Channel::fbSignf() const {
+    float s = signf();
+    return Settings::d.motor[_m].encInvert ? -s : s;
+}
+
 bool Bts7960Channel::begin() {
     const MotorSettings& ms = Settings::d.motor[_m];
 
@@ -83,7 +93,7 @@ void Bts7960Channel::coast() {
 }
 
 void Bts7960Channel::zeroHere(float deg) {
-    _zeroCounts = _enc.counts() - (int32_t)(deg * countsPerDeg() * signf());
+    _zeroCounts = _enc.counts() - (int32_t)(deg * countsPerDeg() * fbSignf());
     _posDeg = deg;
     _posPid.reset();
     _velPid.reset();
@@ -102,7 +112,7 @@ void Bts7960Channel::update(float dt) {
                 _encOk = true;
                 Faults::clear((FaultBit)(FAULT_AS5600_M1 + _m));
             }
-            _posDeg = ((float)(_enc.counts() - _zeroCounts) / countsPerDeg()) * signf();
+            _posDeg = ((float)(_enc.counts() - _zeroCounts) / countsPerDeg()) * fbSignf();
             float raw = (dt > 0.0f) ? (_posDeg - prevPos) / dt : 0.0f;
             _velDps += kVelFilterAlpha * (raw - _velDps);
         } else if (_encFails < 255) {
