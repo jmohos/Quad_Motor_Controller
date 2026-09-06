@@ -115,6 +115,44 @@ void setup1() {
     StateMachine::begin();
 }
 
+// --- unexpected endstop strike on a homed axis ------------------------------
+static bool     g_endstopHitSeen[Board::NUM_MOTORS] = {false, false};
+static uint16_t g_endstopHits[Board::NUM_MOTORS] = {0, 0};
+static uint32_t g_rehomeWindowMs = 0;
+static uint8_t  g_rehomeCount = 0;
+
+// Repeated strikes in a short window mean re-homing is not curing the cause
+// (a stuck or chattering switch, a mechanism fouling its own limit), so stop
+// asking and hand it to an operator rather than re-homing forever.
+static constexpr uint32_t kRehomeWindowMs   = 60000;
+static constexpr uint8_t  kRehomeMaxPerWindow = 3;
+
+static void handleUnexpectedEndstop(uint8_t m, uint32_t nowMs) {
+    if (g_endstopHits[m] < 0xFFFF) g_endstopHits[m]++;
+
+    switch ((EndstopHitPolicy)Settings::d.endstopHitPolicy) {
+    case EndstopHitPolicy::FAULT:
+        Faults::raise((FaultBit)(FAULT_ENDSTOP_HIT_M1 + m));
+        break;
+
+    case EndstopHitPolicy::WARN:
+        break;   // counted only; the show continues on the old reference
+
+    case EndstopHitPolicy::REHOME:
+    default:
+        if (nowMs - g_rehomeWindowMs > kRehomeWindowMs) {
+            g_rehomeWindowMs = nowMs;
+            g_rehomeCount = 0;
+        }
+        if (++g_rehomeCount > kRehomeMaxPerWindow) {
+            Faults::raise((FaultBit)(FAULT_ENDSTOP_HIT_M1 + m));
+        } else {
+            StateMachine::requestHome();
+        }
+        break;
+    }
+}
+
 // Idle policy when nothing actively commands speed/position: per-motor NVM
 // choice between fully free (coast, default) and servo-holding zero velocity
 // (hold - for axes that must not backdrive, e.g. gravity-loaded lifts).
@@ -167,18 +205,21 @@ static void applyStateToChannels(SysState state, float dt, uint32_t nowMs,
 
         // A homed axis should never touch its switch again: zero sits
         // homeoffset degrees clear of it, so a trip means the mechanism ran
-        // past its known range and the position reference is no longer
-        // trustworthy - stop the show.
+        // past its known range and the position reference is suspect.
         //
         // Only meaningful once homed. An axis that was never homed has no
         // reference to have lost, and may legitimately be parked on its
         // switch at power-up; faulting there would strand the board with no
         // way to move off, since the interlock also refuses motion into it.
+        //
+        // Edge-triggered: act once per strike, not every tick while held.
         for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-            if (Settings::d.motor[m].endstopType == (uint8_t)EndstopType::LIMIT_SWITCH &&
-                Homing::homed(m) && g_endstop[m].tripped()) {
-                Faults::raise((FaultBit)(FAULT_ENDSTOP_HIT_M1 + m));
-            }
+            bool hit = Settings::d.motor[m].endstopType == (uint8_t)EndstopType::LIMIT_SWITCH &&
+                       Homing::homed(m) && g_endstop[m].tripped();
+            if (!hit) { g_endstopHitSeen[m] = false; continue; }
+            if (g_endstopHitSeen[m]) continue;
+            g_endstopHitSeen[m] = true;
+            handleUnexpectedEndstop(m, nowMs);
         }
         break;
     }
@@ -271,6 +312,7 @@ void loop1() {
         s.endstopTripped[m] = g_endstop[m].tripped();
         s.homePhase[m] = (uint8_t)Homing::phase(m);
         s.homed[m]     = Homing::homed(m);
+        s.endstopHits[m] = g_endstopHits[m];
         s.homeEligible[m] =
             Settings::d.motor[m].homeOnStart &&
             Settings::d.motor[m].endstopType == (uint8_t)EndstopType::LIMIT_SWITCH;

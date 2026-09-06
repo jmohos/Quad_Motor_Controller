@@ -21,6 +21,16 @@ enum class EndstopType : uint8_t { NONE = 0, LIMIT_SWITCH = 1 };
 enum class HomeDir     : uint8_t { CW = 0, CCW = 1 };
 enum class JogMode     : uint8_t { DUTY = 0, VELOCITY = 1, POSITION = 2 };
 
+// What to do when a HOMED axis unexpectedly strikes its home switch during
+// normal operation - it should be unreachable, so the position reference is
+// suspect. REHOME is 0 so boards carrying an older settings blob (where the
+// reserved bytes are zero) adopt the safe show behaviour without a migration.
+enum class EndstopHitPolicy : uint8_t {
+    REHOME = 0,   // re-establish zero and carry on - unattended recovery
+    FAULT  = 1,   // stop everything until an operator acknowledges
+    WARN   = 2,   // count it and keep running on the existing reference
+};
+
 struct MotorSettings {
     uint8_t  motorType;            // MotorType
     uint8_t  encoderType;          // EncoderType
@@ -78,7 +88,8 @@ struct SettingsData {
     // v4 additions
     uint8_t  autoRun;              // 0 = stay stopped when the master is silent
                                    // 1 = perform locally (design-notes fallback)
-    uint8_t  reserved[15];         // room for future flags without a migration
+    uint8_t  endstopHitPolicy;     // EndstopHitPolicy (was reserved; 0 = REHOME)
+    uint8_t  reserved[14];         // room for future flags without a migration
     uint32_t crc;                  // CRC32 of everything above, keep last
 };
 
