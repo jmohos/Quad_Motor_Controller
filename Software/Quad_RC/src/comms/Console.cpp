@@ -32,23 +32,18 @@ const char* kIdleNames[]        = {"coast", "hold"};
 const char* kEndstopHitNames[]  = {"rehome", "fault", "warn"};
 const char* kBoolNames[]        = {"off", "on"};
 
-// Which driver backend a setting actually affects. Several settings are
-// silently inert on the wrong backend, which is impossible to tell from a
-// bare value, so cfg show says so.
-enum FieldScope : uint8_t {
-    SCOPE_ALL = 0,   // applies whatever the motor is
-    SCOPE_RC,        // Roboclaw only; ignored on a bts7960 channel
-    SCOPE_BTS,       // BTS7960 only; ignored on a roboclaw channel
-    SCOPE_DIFFERS,   // present on both, but means different things
-};
-
+// Settings whose units or applicability depend on the driver backend carry a
+// note for each. Only the one matching this channel's actual type is shown,
+// so an operator sees the real engineering unit for the hardware in front of
+// them rather than being told that it varies.
 struct Field {
     char  key[24];
     enum Kind : uint8_t { U8, I32, U32, F32, EN } kind;
     void* p;
     const char* const* names;   // EN (and bool-as-EN) only
     uint8_t nNames;
-    uint8_t scope;
+    const char* noteRc;         // shown on a roboclaw channel (nullptr = none)
+    const char* noteBts;        // shown on a bts7960 channel
     int8_t  motor;              // 0/1 for per-motor fields, -1 for globals
 };
 
@@ -57,39 +52,31 @@ uint8_t g_nFields = 0;
 
 void addField(const char* prefix, const char* name, Field::Kind kind, void* p,
               const char* const* names = nullptr, uint8_t nNames = 0,
-              uint8_t scope = SCOPE_ALL) {
+              const char* noteRc = nullptr, const char* noteBts = nullptr) {
     if (g_nFields >= sizeof(g_fields) / sizeof(g_fields[0])) return;
     Field& f = g_fields[g_nFields++];
     snprintf(f.key, sizeof(f.key), "%s%s", prefix, name);
     f.kind = kind; f.p = p; f.names = names; f.nNames = nNames;
-    f.scope = scope;
+    f.noteRc = noteRc; f.noteBts = noteBts;
     f.motor = (prefix[0] == 'm' && (prefix[1] == '1' || prefix[1] == '2'))
               ? (int8_t)(prefix[1] - '1') : (int8_t)-1;
 }
 
-// Suffix explaining a backend-specific setting, and calling it out when it is
-// inert for the way this channel is actually configured.
-const char* scopeNote(const Field& f) {
-    if (f.scope == SCOPE_ALL) return "";
-    if (f.scope == SCOPE_DIFFERS) return "   # meaning differs: roboclaw vs bts7960";
-
-    bool wantRc = (f.scope == SCOPE_RC);
-    bool applies;
+// The note for the backend this channel actually uses. Globals resolve
+// against whether any motor uses the Roboclaw.
+const char* fieldNote(const Field& f) {
+    if (!f.noteRc && !f.noteBts) return "";
+    bool isRc;
     if (f.motor >= 0) {
-        bool isRc = Settings::d.motor[f.motor].motorType == (uint8_t)MotorType::ROBOCLAW;
-        applies = (isRc == wantRc);
+        isRc = Settings::d.motor[f.motor].motorType == (uint8_t)MotorType::ROBOCLAW;
     } else {
-        // Global: relevant if any motor uses that backend.
-        applies = false;
+        isRc = false;
         for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-            bool isRc = Settings::d.motor[m].motorType == (uint8_t)MotorType::ROBOCLAW;
-            if (isRc == wantRc) applies = true;
+            if (Settings::d.motor[m].motorType == (uint8_t)MotorType::ROBOCLAW) isRc = true;
         }
     }
-    if (wantRc) return applies ? "   # roboclaw only"
-                               : "   # roboclaw only - NOT USED as configured";
-    return applies ? "   # bts7960 only"
-                   : "   # bts7960 only - NOT USED as configured";
+    const char* n = isRc ? f.noteRc : f.noteBts;
+    return n ? n : "";
 }
 
 void printFieldValue(const Field& f) {
@@ -193,7 +180,9 @@ static void printFaultNames(uint32_t mask) {
 void Console::buildFieldTable() {
     g_nFields = 0;
     addField("", "station", Field::U8, &Settings::d.stationId);
-    addField("", "rcaddr",  Field::U8, &Settings::d.rcAddr, nullptr, 0, SCOPE_RC);
+    addField("", "rcaddr",  Field::U8, &Settings::d.rcAddr, nullptr, 0,
+             "   # RC: packet serial address",
+             "   # BTS: unused - no roboclaw configured");
     addField("", "autorun", Field::EN, &Settings::d.autoRun, kBoolNames, 2);
     addField("", "endstophit", Field::EN, &Settings::d.endstopHitPolicy, kEndstopHitNames, 3);
 
@@ -207,19 +196,33 @@ void Console::buildFieldTable() {
         addField(pre, "homeonstart", Field::EN,  &ms.homeOnStart, kBoolNames, 2);
         addField(pre, "homedir",     Field::EN,  &ms.homeDir,     kHomeDirNames, 2);
         addField(pre, "invert",      Field::EN,  &ms.invert,      kBoolNames, 2);
-        addField(pre, "encinvert",   Field::EN,  &ms.encInvert,   kBoolNames, 2, SCOPE_BTS);
+        addField(pre, "encinvert",   Field::EN,  &ms.encInvert,   kBoolNames, 2,
+                 "   # RC: ignored - swap encoder A/B or motor leads instead",
+                 "   # BTS: flips the AS5600 sign only");
         addField(pre, "jog",         Field::EN,  &ms.jogMode,     kJogModeNames, 3);
-        addField(pre, "idle",        Field::EN,  &ms.idleHold,    kIdleNames, 2, SCOPE_DIFFERS);
+        addField(pre, "idle",        Field::EN,  &ms.idleHold,    kIdleNames, 2,
+                 "   # RC: coast = drive removed, shaft free",
+                 "   # BTS: coast still BRAKES - driver enables are not routed");
         addField(pre, "homespeed",   Field::F32, &ms.homeSpeedDps);
         addField(pre, "hometimeout", Field::F32, &ms.homeTimeoutS);
         addField(pre, "homedist",    Field::F32, &ms.homeDistanceLimitDeg);
         addField(pre, "homeoffset",  Field::F32, &ms.homeOffsetDeg);
-        addField(pre, "cpr",         Field::I32, &ms.countsPerRev);
+        addField(pre, "cpr",         Field::I32, &ms.countsPerRev, nullptr, 0,
+                 "   # RC: quadrature PPR x 4, per motor shaft rev",
+                 "   # BTS: 4096 for an AS5600 (12-bit, one turn)");
         addField(pre, "gearratio",   Field::F32, &ms.gearRatio);
-        addField(pre, "velkp",       Field::F32, &ms.velKp, nullptr, 0, SCOPE_DIFFERS);
-        addField(pre, "velki",       Field::F32, &ms.velKi, nullptr, 0, SCOPE_DIFFERS);
-        addField(pre, "velkd",       Field::F32, &ms.velKd, nullptr, 0, SCOPE_DIFFERS);
-        addField(pre, "velmaxqpps",  Field::U32, &ms.velMaxQpps, nullptr, 0, SCOPE_RC);
+        addField(pre, "velkp",       Field::F32, &ms.velKp, nullptr, 0,
+                 "   # RC: Roboclaw gain, QPPS domain (pushed to controller)",
+                 "   # BTS: Pico gain, %duty per deg/s");
+        addField(pre, "velki",       Field::F32, &ms.velKi, nullptr, 0,
+                 "   # RC: Roboclaw gain, QPPS domain (pushed to controller)",
+                 "   # BTS: Pico gain, %duty per deg (accumulated error)");
+        addField(pre, "velkd",       Field::F32, &ms.velKd, nullptr, 0,
+                 "   # RC: Roboclaw gain, QPPS domain (pushed to controller)",
+                 "   # BTS: Pico gain, %duty per deg/s^2");
+        addField(pre, "velmaxqpps",  Field::U32, &ms.velMaxQpps, nullptr, 0,
+                 "   # RC: encoder counts/sec free-run, scales the Roboclaw PID",
+                 "   # BTS: unused - maxvel is the speed clamp here");
         addField(pre, "poskp",       Field::F32, &ms.posKp);
         addField(pre, "poski",       Field::F32, &ms.posKi);
         addField(pre, "poskd",       Field::F32, &ms.posKd);
@@ -361,7 +364,7 @@ void Console::cmdHelp() {
     Serial.println("estop                     show E-stop line (state machine owns it)");
     Serial.println("ver | reboot");
     Serial.println("(text after '#' is ignored, so guide config blocks paste as-is)");
-    Serial.println("(cfg show marks settings that apply to only one driver backend)");
+    Serial.println("(cfg show notes the units of backend-specific settings, RC vs BTS)");
 }
 
 void Console::cmdStatus() {
@@ -492,7 +495,7 @@ void Console::cmdCfg(int argc, char** argv) {
             if (filter && strncasecmp(g_fields[i].key, filter, strlen(filter)) != 0) continue;
             Serial.printf("%-16s= ", g_fields[i].key);
             printFieldValue(g_fields[i]);
-            Serial.println(scopeNote(g_fields[i]));
+            Serial.println(fieldNote(g_fields[i]));
         }
         return;
     }
@@ -509,9 +512,10 @@ void Console::cmdCfg(int argc, char** argv) {
             Serial.printf("%s = ", g_fields[i].key);
             printFieldValue(g_fields[i]);
             Serial.println("  (RAM only - 'cfg save' to persist)");
-            {   // Say so immediately if this setting is inert as configured.
-                const char* note = scopeNote(g_fields[i]);
-                if (strstr(note, "NOT USED")) Serial.printf("  %s\r\n", note + 3);
+            {   // Repeat the backend-specific meaning at the moment it is set,
+                // so an inert or misread setting is obvious immediately.
+                const char* note = fieldNote(g_fields[i]);
+                if (note[0]) Serial.printf(" %s\r\n", note);
             }
             warnHomingConsistency(g_fields[i].key);
             warnEncInvert(g_fields[i].key);
