@@ -121,7 +121,7 @@ Pico, and the AS5600 has no path to the Roboclaw.
 | Configuration | Duty | Velocity | Position | Homing | Animation steps |
 |---|---|---|---|---|---|
 | `roboclaw` + `quad` | yes | closed loop | yes | with a switch | all |
-| `roboclaw` + `none` | yes | **no — see warning** | **no** | no | none usable |
+| `roboclaw` + `none` | yes | **refused** | **refused** | no | none usable |
 | `bts7960` + `as5600` | yes | closed loop | yes | with a switch | all |
 | `bts7960` + `none` | yes | open loop → duty | no | no | `VELOCITY`, `STOP`, `NONE` |
 
@@ -160,15 +160,16 @@ Consequences to expect:
   route the driver enable lines. A wheel that should freewheel when the show
   stops will instead stop abruptly.
 
-> **Warning — `roboclaw` + `encoder none`: duty only.**
-> The Roboclaw closes its velocity loop on its own encoder. With no encoder
-> fitted, a velocity or position command gives it an error it can never
-> reduce, so it winds up to full output — a runaway, and one the firmware's
-> `MOTOR RUNAWAY` detector cannot catch because it is disabled when no
-> encoder is configured. This combination is **not currently blocked in
-> firmware**: use `jog … duty` only, never `vel` or `pos`, and do not give
-> such a motor `VELOCITY` or `POSITION` animation steps. Prefer `bts7960`
-> for open-loop props.
+> **`roboclaw` + `encoder none` is duty only, and the firmware enforces it.**
+> The Roboclaw closes its velocity loop on its own encoder. With none
+> fitted, a velocity or position command would give it an error it can never
+> reduce, so it would wind up to full output — and the `MOTOR RUNAWAY`
+> detector cannot catch that, because it is disabled when there is nothing
+> to measure. Such a channel therefore **refuses velocity and position
+> commands** and only ever sends duty on the wire; `jog … vel` and
+> `jog … pos` are refused with an explanation, and `VELOCITY` or `POSITION`
+> animation steps do nothing. Use `jog … duty`, or prefer `bts7960` for
+> open-loop props, where a velocity request maps safely to duty.
 
 ## Homing requirements
 
