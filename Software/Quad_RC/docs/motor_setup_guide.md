@@ -81,14 +81,103 @@ cfg set rcaddr 128          # only if the Roboclaw address was changed
 ## 3. Motor type and attachments (per motor: m1., m2.)
 
 ```
-cfg set m1.type roboclaw    # roboclaw | bts7960
+cfg set m1.type roboclaw    # roboclaw | bts7960 | none (no motor fitted)
 cfg set m1.encoder quad     # quad (via Roboclaw) | as5600 | none
 cfg set m1.endstop none     # none | switch (homing/limit switch wired)
 ```
 
-A motor that only ever spins continuously (wheels) needs no endstop and can
-use `encoder none` if it runs open loop — position/velocity closed loop then
-refuse commands by design.
+These three choices decide what the channel can do. Read the next section
+before picking them.
+
+---
+
+# Modes of operation
+
+## The three control modes
+
+| Mode | Command | Needs feedback? | Clamped by |
+|---|---|---|---|
+| **Duty** — open loop | `jog mN duty <±%>` | no | nothing but the endstop interlock. **Not** travel-limited |
+| **Velocity** — deg/s | `jog mN vel <±deg/s>` | closed loop needs an encoder; without one it becomes duty (below) | `maxvel`, `accel` |
+| **Position** — degrees | `jog mN pos <deg>` | **yes, required** | `travelmin`/`travelmax`, `traversevel` |
+
+Duty is the bring-up mode: it bypasses every loop, so it cannot run away
+and is how polarity is verified. It is also the only mode that ignores
+travel limits, so treat it as a bench tool rather than a show mode.
+
+## Valid feedback combinations
+
+| `encoder` | Works with | How it is read |
+|---|---|---|
+| `quad` | `roboclaw` | Encoder wired to the Roboclaw, which closes the velocity loop itself. The Pico reads position back over serial |
+| `as5600` | `bts7960` | I²C to the Pico, which closes **both** the velocity and position loops |
+| `none` | either | Open loop only — see below |
+
+The two are not interchangeable: a quadrature encoder has no path to the
+Pico, and the AS5600 has no path to the Roboclaw.
+
+## What each configuration can do
+
+| Configuration | Duty | Velocity | Position | Homing | Animation steps |
+|---|---|---|---|---|---|
+| `roboclaw` + `quad` | yes | closed loop | yes | with a switch | all |
+| `roboclaw` + `none` | yes | **no — see warning** | **no** | no | none usable |
+| `bts7960` + `as5600` | yes | closed loop | yes | with a switch | all |
+| `bts7960` + `none` | yes | open loop → duty | no | no | `VELOCITY`, `STOP`, `NONE` |
+
+## Running without an encoder
+
+`bts7960` + `encoder none` is a fully supported way to drive something that
+only ever spins — a wheel, a fan, a bike prop. The Pico has no feedback, so
+it maps a velocity request straight to duty:
+
+```
+duty % = (commanded deg/s ÷ maxvel) × 100
+```
+
+`maxvel` is therefore your "full duty" reference. With `maxvel 360`, a
+commanded 180 deg/s is 50 % duty and 72 deg/s is 20 %. Show intensity scales
+it as usual, so `sim anim run 50` halves the duty.
+
+Writing an animation for such a motor: use `AnimAct::VELOCITY` steps, whose
+`.deg` value is then effectively "duty × maxvel ÷ 100". Station 3
+(Generator) is exactly this pattern. `STOP` gives zero drive and `NONE`
+leaves the channel to its idle policy.
+
+Consequences to expect:
+
+- `pos` and `vel` in `mot` read **0 permanently** — there is nothing to
+  measure them with.
+- Position commands are refused, and a `POSITION` animation step on such a
+  motor **silently does nothing**: the step waits out its arrival deadline
+  and moves on. If you mix an open-loop motor with a closed-loop one in the
+  same program, give the open-loop channel `VELOCITY` or `NONE`.
+- Homing is impossible (no reference to establish), so set `endstop none`
+  and `homeonstart off`.
+- Runaway detection is disabled, correctly — there is no measurement to
+  compare against a command.
+- On `bts7960`, `idle coast` still **brakes**, because the board does not
+  route the driver enable lines. A wheel that should freewheel when the show
+  stops will instead stop abruptly.
+
+> **Warning — `roboclaw` + `encoder none`: duty only.**
+> The Roboclaw closes its velocity loop on its own encoder. With no encoder
+> fitted, a velocity or position command gives it an error it can never
+> reduce, so it winds up to full output — a runaway, and one the firmware's
+> `MOTOR RUNAWAY` detector cannot catch because it is disabled when no
+> encoder is configured. This combination is **not currently blocked in
+> firmware**: use `jog … duty` only, never `vel` or `pos`, and do not give
+> such a motor `VELOCITY` or `POSITION` animation steps. Prefer `bts7960`
+> for open-loop props.
+
+## Homing requirements
+
+Homing needs **all three**: an encoder (a reference to record), `endstop
+switch` (something to home against), and `homeonstart on` (or a console
+`home`). Missing any one and the axis simply does not home — `status` says
+which. See step 7 for the sequence and the coupled timeout settings.
+
+---
 
 ## 4. Rotation calibration
 
