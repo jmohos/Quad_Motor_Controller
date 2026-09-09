@@ -11,7 +11,7 @@
 //  keyboard beats a knob; what lives here is what gets changed at a float.
 //  Groups mirror the console's cfg namespaces so the two agree.
 // =============================================================================
-static constexpr int16_t X0  = 3;
+static constexpr int16_t X0  = 1;   // see Screens.cpp: 21 chars need x<=2
 static constexpr int16_t Y0  = 34;
 static constexpr int16_t ROW = 10;
 static int16_t rowY(uint8_t r) { return Y0 + r * ROW; }

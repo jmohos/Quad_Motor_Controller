@@ -43,31 +43,33 @@ void Tft::invalidate() {
 
 void Tft::banner(const char* left, const char* right, uint16_t bg) {
     if (!_ready) return;
-    // The banner repaints only when its colour or text changes - it is the
-    // one element an operator reads from across a room, so it must not flicker.
-    bool bgChanged = (bg != _bannerBg);
-    if (bgChanged) {
-        g_tft.fillRect(0, 0, W, BANNER_H, bg);
-        _bannerBg = bg;
-        _bannerLeft[0] = _bannerRight[0] = '\0';
-    }
-    if (bgChanged || strncmp(left, _bannerLeft, sizeof(_bannerLeft)) != 0) {
-        g_tft.fillRect(2, 2, W / 2, BANNER_H - 4, bg);
-        g_tft.setTextColor(Theme::ON_BANNER);
-        g_tft.setTextSize(2);
-        g_tft.setCursor(3, 3);
-        g_tft.print(left);
-        snprintf(_bannerLeft, sizeof(_bannerLeft), "%s", left);
-    }
-    if (bgChanged || strncmp(right, _bannerRight, sizeof(_bannerRight)) != 0) {
-        g_tft.fillRect(W / 2, 4, W / 2, CHAR_H + 2, bg);
-        int16_t w = (int16_t)strlen(right) * CHAR_W;
-        g_tft.setTextColor(Theme::ON_BANNER);
-        g_tft.setTextSize(1);
-        g_tft.setCursor(W - w - 2, 6);
-        g_tft.print(right);
-        snprintf(_bannerRight, sizeof(_bannerRight), "%s", right);
-    }
+    // Repainted as a whole whenever anything in it changes. Painting the two
+    // halves independently is what broke the first version: a size-2 state
+    // name is up to 72 px wide, so a fixed half-width erase for the station
+    // text cut the tail off HOMING and MANUAL, and the cached left text was
+    // never redrawn to repair it. The banner is small enough (~4.6 KB) that
+    // an all-or-nothing repaint is cheaper than reasoning about overlap, and
+    // it still only happens when the text or colour actually changes.
+    bool changed = (bg != _bannerBg) ||
+                   strncmp(left,  _bannerLeft,  sizeof(_bannerLeft))  != 0 ||
+                   strncmp(right, _bannerRight, sizeof(_bannerRight)) != 0;
+    if (!changed) return;
+
+    g_tft.fillRect(0, 0, W, BANNER_H, bg);
+    g_tft.setTextColor(Theme::ON_BANNER);
+
+    g_tft.setTextSize(2);
+    g_tft.setCursor(3, 2);
+    g_tft.print(left);
+
+    int16_t w = (int16_t)strlen(right) * CHAR_W;
+    g_tft.setTextSize(1);
+    g_tft.setCursor(W - w - 3, 6);
+    g_tft.print(right);
+
+    _bannerBg = bg;
+    snprintf(_bannerLeft,  sizeof(_bannerLeft),  "%s", left);
+    snprintf(_bannerRight, sizeof(_bannerRight), "%s", right);
 }
 
 void Tft::titleBar(const char* text) {
