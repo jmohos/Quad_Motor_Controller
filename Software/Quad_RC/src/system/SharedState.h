@@ -1,0 +1,78 @@
+#pragma once
+// =============================================================================
+//  SharedState.h - the one crossing point between cores
+//
+//  Core 1 (control loop) fills a Snapshot each tick and publishes it; core 0
+//  (UI/console/comms) reads a coherent copy whenever it wants. No other
+//  cross-core globals are allowed - if a value must cross, it rides here.
+//  Commands in the other direction (core 0 -> core 1) will get their own
+//  small mailbox in Phase 2.
+// =============================================================================
+#include <Arduino.h>
+#include <pico/mutex.h>
+#include "../board/Board.h"
+#include "States.h"
+
+enum : uint8_t { BACKEND_NONE = 0, BACKEND_ROBOCLAW = 1, BACKEND_BTS7960 = 2 };
+
+struct MotorSnap {
+    uint8_t backend;               // BACKEND_* - which driver owns this motor
+    uint8_t mode;                  // ChannelMode
+    float   posDeg;
+    float   velDps;
+    float   target;
+    int32_t encCounts;
+    int32_t cmdQpps;               // Roboclaw backend
+    float   outDutyPct;            // BTS backend
+    bool    encHealthy;            // BTS backend: AS5600 responding
+    uint8_t followTrip;            // FollowTrip - why MOTOR RUNAWAY fired
+    float   followCmdDps;          // command and measurement at that moment
+    float   followMeasDps;
+};
+
+struct Snapshot {
+    uint32_t tick;                 // control-loop tick counter
+    uint32_t loopMaxUs;            // worst-case loop body time since boot
+    SysState state;
+
+    uint32_t faultsActive;
+    uint32_t faultsLatched;
+
+    bool     endstopTripped[Board::NUM_MOTORS];   // debounced
+    uint8_t  homePhase[Board::NUM_MOTORS];        // HomePhase
+    bool     homed[Board::NUM_MOTORS];            // reference established
+    bool     homeEligible[Board::NUM_MOTORS];     // configured to home at boot
+    uint16_t endstopHits[Board::NUM_MOTORS];      // unexpected strikes since boot
+    bool     estopHalted;          // true = E-stop line at halt level
+    bool     linkOnline;           // AnimCom master present (simulated until Phase 6)
+
+    MotorSnap motor[Board::NUM_MOTORS];
+    float    servoTarget[Board::NUM_SERVOS];
+    float    servoActual[Board::NUM_SERVOS];
+    bool     servoFitted[Board::NUM_SERVOS];
+    bool     homingRunning;        // any axis mid-sequence right now
+
+    uint8_t  animState;            // ANIMCOM_STATE_*
+    uint8_t  animIntensity;        // percent
+    uint8_t  animStep, animSteps;  // program position
+    uint32_t animRxFrames, animCrcErrors, animSeqGaps;
+
+    bool     rcBusOnline;          // Roboclaw answering on packet serial
+    uint32_t rcStatusReg;          // 32-bit unit status (fw 4.x)
+    uint32_t rcLastErrStatus;      // status value at the last RC_STATUS fault raise
+    bool     rcStatusValid;
+    uint16_t rcBattMv;
+    bool     rcBattValid;
+    uint32_t rcErrCount;
+};
+
+class SharedState {
+public:
+    static void begin();
+    static void publish(const Snapshot& s);   // core 1 only
+    static Snapshot read();                   // core 0 (or anyone)
+
+private:
+    static mutex_t  _mtx;
+    static Snapshot _snap;
+};

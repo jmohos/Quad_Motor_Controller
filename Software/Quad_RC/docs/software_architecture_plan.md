@@ -10,33 +10,33 @@ The rewrite replaces the evolved `main.cpp` monolith (~1350 lines of globals, st
 
 Decisions locked in up front (each traceable to the design notes or schematic):
 
-| # | Decision | Rationale |
-|---|----------|-----------|
-| D1 | **One firmware binary; board personality comes from NVM** (motor type, encoder type, endstops, homing, station ID). | Design notes list "Motors 1/2 Type (Roboclaw or BTS)" as an NVM parameter. Boards are physically identical; only wiring differs. No more per-variant `#ifdef` forks like the old Wiper/Quad split. |
-| D2 | **Motor 1/2 control goes through a common `MotorChannel` interface** with two backends: `RoboclawChannel` (serial, Roboclaw closes velocity loop) and `Bts7960Channel` (PWM + AS5600 + on-Pico PID). | The rest of the system (state machine, homing, animation, UI) must not care which driver is underneath. |
+| #  | Decision                                                                                                                                                                                                                                                                      | Rationale                                                                                                                                                                                                      |
+|----|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| D1 | **One firmware binary; board personality comes from NVM** (motor type, encoder type, endstops, homing, station ID).                                                                                                                                                           | Design notes list "Motors 1/2 Type (Roboclaw or BTS)" as an NVM parameter. Boards are physically identical; only wiring differs. No more per-variant `#ifdef` forks like the old Wiper/Quad split.             |
+| D2 | **Motor 1/2 control goes through a common `MotorChannel` interface** with two backends: `RoboclawChannel` (serial, Roboclaw closes velocity loop) and `Bts7960Channel` (PWM + AS5600 + on-Pico PID).                                                                          | The rest of the system (state machine, homing, animation, UI) must not care which driver is underneath.                                                                                                        |
 | D3 | **The Roboclaw E-stop output (GPIO28) is owned by the state machine, not the control loop.** HIGH = motion permitted, only in HOME, ONLINE_REMOTE_OP, OFFLINE_LOCAL_OP, MANUAL_LOCAL_OP with no critical fault. LOW in BOOT, FAULT, and whenever motion is commanded stopped. | Schematic: "Roboclaw E-Stop signal going low halts all motor activity. Must be enabled in the RC." Centralizing it makes the safety chain auditable in one function. Closes the currently-unsupported feature. |
-| D4 | **AnimCom master silence is *not* a fault** — it transitions ONLINE_REMOTE_OP → OFFLINE_LOCAL_OP where the station animation runs at its default speed; the station rejoins when frames return. | Explicit requirement in design notes (fallback for cut cable / dead controller). |
-| D5 | **Core split stays**: core 0 runs comms + UI + console; core 1 runs the fixed-rate control loop (motion, homing, fault sampling). Shared state crosses cores through one guarded snapshot struct, not scattered `volatile` globals. | Same split the old code used, but with a defined ownership boundary. |
-| D6 | **Existing AnimCom wire protocol is kept as-is** (`AnimComProtocol.h`: 0x55AA framing, CRC-16/CCITT, CONTROL_STATE / TRIGGER_EFFECT / MANUAL_* messages). | It works, the animation controller already speaks it, and the notes only ask for future status reporting — the frame format already has the fields to add that later. |
-| D7 | **`RoboClawDriver` (packet-serial implementation) is ported, not rewritten.** It is a clean, self-contained driver already. Additions: read error status, and the commands needed to confirm S3/S4 limit behavior. | Don't churn working protocol code. |
+| D4 | **AnimCom master silence is *not* a fault** — it transitions ONLINE_REMOTE_OP → OFFLINE_LOCAL_OP where the station animation runs at its default speed; the station rejoins when frames return.                                                                               | Explicit requirement in design notes (fallback for cut cable / dead controller).                                                                                                                               |
+| D5 | **Core split stays**: core 0 runs comms + UI + console; core 1 runs the fixed-rate control loop (motion, homing, fault sampling). Shared state crosses cores through one guarded snapshot struct, not scattered `volatile` globals.                                           | Same split the old code used, but with a defined ownership boundary.                                                                                                                                           |
+| D6 | **Existing AnimCom wire protocol is kept as-is** (`AnimComProtocol.h`: 0x55AA framing, CRC-16/CCITT, CONTROL_STATE / TRIGGER_EFFECT / MANUAL_* messages).                                                                                                                     | It works, the animation controller already speaks it, and the notes only ask for future status reporting — the frame format already has the fields to add that later.                                          |
+| D7 | **`RoboClawDriver` (packet-serial implementation) is ported, not rewritten.** It is a clean, self-contained driver already. Additions: read error status, and the commands needed to confirm S4/S5 limit behavior.                                                            | Don't churn working protocol code.                                                                                                                                                                             |
 
 ---
 
 ## 2. Hardware baseline (from schematic, Rev "Roboclaw Edition")
 
-| Function | Pins | Notes |
-|---|---|---|
-| BTS7960 PWM M1 | GPIO0/1 | 3.3→5 V level shifted, pulldowns hold motors off during boot |
-| BTS7960 PWM M2 | GPIO2/3 | 〃 |
-| AS5600 encoder M1 | GPIO4 SDA / GPIO5 SCL | I2C0 — dedicated bus (AS5600 has a fixed address, hence two buses) |
-| AS5600 encoder M2 | GPIO6 SDA / GPIO7 SCL | I2C1 — dedicated bus |
-| Roboclaw packet serial | GPIO8 TX / GPIO9 RX | UART1, 115200, addr 0x80, 3.3 V native |
-| Endstop M1 / M2 | GPIO10 / GPIO11 | Active-low, `INPUT_PULLUP`; same switch also feeds Roboclaw S-pins for hardware limit |
-| UI rotary encoder | GPIO12 A / GPIO13 B / GPIO14 button | |
-| RS485 AnimCom | GPIO15 DE / GPIO16 TX / GPIO17 RX | UART0, isolated transceiver, receive-only slave today |
-| TFT ST7735S 128×160 | GPIO18 SCK / 19 MOSI / 20 DC / 21 CS / 22 RST | SPI0, write-only |
-| RC servos | GPIO26 / GPIO27 | 50 Hz hobby PWM |
-| **Roboclaw E-stop out** | **GPIO28** | **LOW = halt (must be enabled in Motion Studio). Drive HIGH to permit motion.** |
+| Function                | Pins                                          | Notes                                                                                 |
+|-------------------------|-----------------------------------------------|---------------------------------------------------------------------------------------|
+| BTS7960 PWM M1          | GPIO0/1                                       | 3.3→5 V level shifted, pulldowns hold motors off during boot                          |
+| BTS7960 PWM M2          | GPIO2/3                                       | 〃                                                                                     |
+| AS5600 encoder M1       | GPIO4 SDA / GPIO5 SCL                         | I2C0 — dedicated bus (AS5600 has a fixed address, hence two buses)                    |
+| AS5600 encoder M2       | GPIO6 SDA / GPIO7 SCL                         | I2C1 — dedicated bus                                                                  |
+| Roboclaw packet serial  | GPIO8 TX / GPIO9 RX                           | UART1, 115200, addr 0x80, 3.3 V native                                                |
+| Endstop M1 / M2         | GPIO10 / GPIO11                               | Active-low, `INPUT_PULLUP`; same switch also feeds Roboclaw S-pins for hardware limit |
+| UI rotary encoder       | GPIO12 A / GPIO13 B / GPIO14 button           |                                                                                       |
+| RS485 AnimCom           | GPIO15 DE / GPIO16 TX / GPIO17 RX             | UART0, isolated transceiver, receive-only slave today                                 |
+| TFT ST7735S 128×160     | GPIO18 SCK / 19 MOSI / 20 DC / 21 CS / 22 RST | SPI0, write-only                                                                      |
+| RC servos               | GPIO26 / GPIO27                               | 50 Hz hobby PWM                                                                       |
+| **Roboclaw E-stop out** | **GPIO28**                                    | **LOW = halt (must be enabled in Motion Studio). Drive HIGH to permit motion.**       |
 
 ---
 
@@ -112,19 +112,19 @@ At BOOT, a factory reads `Settings::motorType` and constructs either `RoboclawCh
 
 One `uint32_t`, bits set by whoever detects, cleared only via FAULT-state operator acknowledge (or reboot):
 
-| Bit | Fault | Critical? |
-|---|---|---|
-| 0 | NVM invalid → defaults loaded | no (warn) |
-| 1 | Roboclaw comms lost (N consecutive packet failures) | yes |
-| 2 | Roboclaw status error (over-current, temp, driver fault, battery) | yes |
-| 3 | Roboclaw reports its own E-stop active | yes |
-| 4/5 | AS5600 M1/M2 offline or magnet fault | yes (if that encoder is configured) |
-| 6/7 | Homing M1/M2 timeout | yes |
-| 8/9 | Homing M1/M2 distance limit exceeded | yes |
-| 10/11 | Unexpected endstop hit during normal motion M1/M2 | yes |
-| 12 | Position error runaway (commanded vs measured diverging) | yes |
-| 13 | AnimCom CRC/framing error burst | no (link quality warning; silence handled by D4) |
-| 14 | Control loop overrun | no (warn, escalate if persistent) |
+| Bit   | Fault                                                             | Critical?                                        |
+|-------|-------------------------------------------------------------------|--------------------------------------------------|
+| 0     | NVM invalid → defaults loaded                                     | no (warn)                                        |
+| 1     | Roboclaw comms lost (N consecutive packet failures)               | yes                                              |
+| 2     | Roboclaw status error (over-current, temp, driver fault, battery) | yes                                              |
+| 3     | Roboclaw reports its own E-stop active                            | yes                                              |
+| 4/5   | AS5600 M1/M2 offline or magnet fault                              | yes (if that encoder is configured)              |
+| 6/7   | Homing M1/M2 timeout                                              | yes                                              |
+| 8/9   | Homing M1/M2 distance limit exceeded                              | yes                                              |
+| 10/11 | Unexpected endstop hit during normal motion M1/M2                 | yes                                              |
+| 12    | Position error runaway (commanded vs measured diverging)          | yes                                              |
+| 13    | AnimCom CRC/framing error burst                                   | no (link quality warning; silence handled by D4) |
+| 14    | Control loop overrun                                              | no (warn, escalate if persistent)                |
 
 Any critical bit ⇒ `StateMachine` enters FAULT: all channels `stop()` then `coast()`, **E-stop output driven LOW**, UI shows the fault screen with *named* faults (never a hex code). FAULT exits only by operator acknowledge via the knob (if the cause has cleared) or power cycle.
 
@@ -165,13 +165,13 @@ Principles replacing the old "many small fields, many colors" screens:
 
 Screens (knob navigates a flat ring: Home ⟷ Motors ⟷ Manual ⟷ Config ⟷ Faults):
 
-| Screen | Content |
-|---|---|
-| **Home** | Banner; AnimCom link status + last-frame age; pattern + intensity; one line per motor (mode, target→actual, tiny endstop dot); one line per servo. ≤7 lines total. |
-| **Motor detail** (per M1/M2) | Big actual pos/vel, target, drive output %, encoder counts, endstop state, homing result. |
-| **Manual** | Select channel → click to arm → rotate jogs (velocity or position per NVM uiType) → long-press disarms. Armed state shows a distinct marker; E-stop HIGH only while armed. |
-| **Config** | Station ID, motor type, encoder type, endstop/homing params, servo limits; click-to-edit, save prompts on exit. (Full editing also on console.) |
-| **Faults** | Named active + latched faults, newest first; click = acknowledge attempt. |
+| Screen                       | Content                                                                                                                                                                    |
+|------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Home**                     | Banner; AnimCom link status + last-frame age; pattern + intensity; one line per motor (mode, target→actual, tiny endstop dot); one line per servo. ≤7 lines total.         |
+| **Motor detail** (per M1/M2) | Big actual pos/vel, target, drive output %, encoder counts, endstop state, homing result.                                                                                  |
+| **Manual**                   | Select channel → click to arm → rotate jogs (velocity or position per NVM uiType) → long-press disarms. Armed state shows a distinct marker; E-stop HIGH only while armed. |
+| **Config**                   | Station ID, motor type, encoder type, endstop/homing params, servo limits; click-to-edit, save prompts on exit. (Full editing also on console.)                            |
+| **Faults**                   | Named active + latched faults, newest first; click = acknowledge attempt.                                                                                                  |
 
 FAULT state overrides navigation: any screen jumps to Faults with a red banner.
 
@@ -203,17 +203,17 @@ Migration: new `NVM_MAGIC`/version so old blobs are cleanly rejected (existing p
 
 Each phase compiles, flashes, and is bench-verifiable before the next. Old code stays untouched until Phase 7 (**recommend `git init` first — the folder is not yet a repo — commit the legacy tree as the baseline**).
 
-| Phase | Deliverable | Verify on bench |
-|---|---|---|
-| **0. Foundation** | `git init` + baseline commit; new folder tree; `Board.h`; `Theme.h`; empty module skeletons compile in a new `rpipico_rc` env. | Builds, blinks LED. |
-| **1. Core services** | `Faults`, `Settings` v2 (+console read/write/save/defaults), `SharedState`, `Console` skeleton, `EstopOutput` (boots asserted). | Console edits + persists settings across power cycle; GPIO28 measured LOW at boot. |
-| **2. State machine** | `StateMachine` with all six states, E-stop line ownership, injected faults via console (`fault set <n>`). | Scope GPIO28 through state walk; forced fault stops → FAULT screen path (serial log). |
-| **3. Roboclaw channel** | Port `RoboClawDriver`; `RoboclawChannel` velocity+position; status polling → fault bits; endstop driver. | M1/M2 jog from console; unplugging Roboclaw serial trips fault 1 and drops E-stop. |
-| **4. Homing** | `Homing` sequencer wired to NVM params + endstops. | Home on start; timeout and distance-limit aborts verified by blocking the switch. |
-| **5. BTS7960 channel** | `Bts7960`, `As5600`, on-Pico PID channel; selected purely by NVM. | Same console jog tests pass on a BTS-wired board with no reflash. |
-| **6. Comms + animation** | Port `AnimComSlave` (+online/offline supervision), `AnimationEngine`, station tables ported from `StationAnim`. | RUN/STOP/intensity from master; pull RS485 cable mid-run → OFFLINE_LOCAL continues at default; replug → resync. |
-| **7. UI** | `Tft`, `KnobInput`, `Ui` + 5 screens per §4. Legacy `Display`/`LocalUI`/old `main.cpp` deleted. | Operator walk-through: home glance, manual jog, config edit, fault display. |
-| **8. Hardening** | Watchdog review, loop-overrun measurement, `TEST_STAND` env re-created, README + operator crib sheet, per-station soak test. | 30-min soak in OFFLINE_LOCAL; fault-injection matrix all pass. |
+| Phase                    | Deliverable                                                                                                                     | Verify on bench                                                                                                 |
+|--------------------------|---------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------|
+| **0. Foundation**        | `git init` + baseline commit; new folder tree; `Board.h`; `Theme.h`; empty module skeletons compile in a new `rpipico_rc` env.  | Builds, blinks LED.                                                                                             |
+| **1. Core services**     | `Faults`, `Settings` v2 (+console read/write/save/defaults), `SharedState`, `Console` skeleton, `EstopOutput` (boots asserted). | Console edits + persists settings across power cycle; GPIO28 measured LOW at boot.                              |
+| **2. State machine**     | `StateMachine` with all six states, E-stop line ownership, injected faults via console (`fault set <n>`).                       | Scope GPIO28 through state walk; forced fault stops → FAULT screen path (serial log).                           |
+| **3. Roboclaw channel**  | Port `RoboClawDriver`; `RoboclawChannel` velocity+position; status polling → fault bits; endstop driver.                        | M1/M2 jog from console; unplugging Roboclaw serial trips fault 1 and drops E-stop.                              |
+| **4. Homing**            | `Homing` sequencer wired to NVM params + endstops.                                                                              | Home on start; timeout and distance-limit aborts verified by blocking the switch.                               |
+| **5. BTS7960 channel**   | `Bts7960`, `As5600`, on-Pico PID channel; selected purely by NVM.                                                               | Same console jog tests pass on a BTS-wired board with no reflash.                                               |
+| **6. Comms + animation** | Port `AnimComSlave` (+online/offline supervision), `AnimationEngine`, station tables ported from `StationAnim`.                 | RUN/STOP/intensity from master; pull RS485 cable mid-run → OFFLINE_LOCAL continues at default; replug → resync. |
+| **7. UI**                | `Tft`, `KnobInput`, `Ui` + 5 screens per §4. Legacy `Display`/`LocalUI`/old `main.cpp` deleted.                                 | Operator walk-through: home glance, manual jog, config edit, fault display.                                     |
+| **8. Hardening**         | Watchdog review, loop-overrun measurement, `TEST_STAND` env re-created, README + operator crib sheet, per-station soak test.    | 30-min soak in OFFLINE_LOCAL; fault-injection matrix all pass.                                                  |
 
 Phases 3–4 make the system useful on the primary (Roboclaw) hardware early; BTS7960 (5) can slip without blocking float work.
 
@@ -221,7 +221,7 @@ Phases 3–4 make the system useful on the primary (Roboclaw) hardware early; BT
 
 ## 7. Risks / open items
 
-- **Roboclaw S3/S4 + E-stop must be configured in Motion Studio** per unit (limit inputs active-low, E-stop enabled). Add a "Roboclaw provisioning" checklist to the README in Phase 3 — firmware can read back status but cannot set S-pin modes over packet serial on all firmware versions.
+- **Roboclaw S-pins must be configured in Motion Studio** per unit (S3 = E-stop enabled, S4/S5 = M1/M2 limit inputs active-low). Add a "Roboclaw provisioning" checklist to the README in Phase 3 — firmware can read back status but cannot set S-pin modes over packet serial on all firmware versions.
 - **GPIO28 E-stop polarity at reset**: pin floats until firmware drives it; schematic shows the Roboclaw side arrangement — verify a pull keeps the Roboclaw halted while the Pico boots (bench check in Phase 1; if it floats high, add the pull in the next board spin and boot-drive it LOW first thing in `main`).
 - **AS5600 velocity quality** at 200 Hz over I2C (two buses help). If noisy, drop the BTS velocity loop to 100 Hz with filtering — decided in Phase 5, doesn't affect the architecture.
 - **Homing units**: design notes allow deg/s *or* RPM for home speed; schema stores deg/s only, console accepts `rpm` suffix and converts. Flagged so it's a deliberate choice, not an oversight.
