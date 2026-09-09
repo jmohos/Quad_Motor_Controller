@@ -30,6 +30,7 @@ const char* kHomeDirNames[]     = {"cw", "ccw"};
 const char* kJogModeNames[]     = {"duty", "vel", "pos"};
 const char* kIdleNames[]        = {"coast", "hold"};
 const char* kEndstopHitNames[]  = {"rehome", "fault", "warn"};
+const char* kServoTypeNames[]   = {"servo", "none"};
 const char* kBoolNames[]        = {"off", "on"};
 
 // Settings whose units or applicability depend on the driver backend carry a
@@ -237,6 +238,7 @@ void Console::buildFieldTable() {
         char pre[4];
         snprintf(pre, sizeof(pre), "s%u.", s + 3);   // servos are motors 3/4
         ServoSettings& sv = Settings::d.servo[s];
+        addField(pre, "type",    Field::EN,  &sv.type, kServoTypeNames, 2);
         addField(pre, "min",     Field::F32, &sv.minDeg);
         addField(pre, "max",     Field::F32, &sv.maxDeg);
         addField(pre, "startup", Field::F32, &sv.startupDeg);

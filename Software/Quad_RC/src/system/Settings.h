@@ -79,10 +79,17 @@ struct MotorSettings {
     float    maxVelDps;            // absolute speed clamp, output deg/s
 };
 
+// A servo channel is either fitted or it is not. An unfitted channel drives
+// no PWM and reports NONE on the status screen, exactly as an unfitted motor
+// does - "unused" must look the same on every channel.
+enum class ServoType : uint8_t { SERVO = 0, NONE = 1 };
+
 struct ServoSettings {
     float minDeg, maxDeg;          // command clamp
     float startupDeg;              // position taken during HOME state
     float slewDpsMax;              // max output slew rate
+    uint8_t type;                  // v7: ServoType
+    uint8_t _pad[3];
 };
 
 struct SettingsData {
@@ -117,5 +124,5 @@ public:
     static bool consumeFlashStall();
 
     static constexpr uint32_t kMagic   = 0x514D4332u;  // "QMC2"
-    static constexpr uint16_t kVersion = 6;   // v5 blobs migrate in load()
+    static constexpr uint16_t kVersion = 7;   // v6 blobs migrate in load()
 };

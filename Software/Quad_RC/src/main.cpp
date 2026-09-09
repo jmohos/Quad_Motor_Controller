@@ -351,7 +351,9 @@ void loop1() {
     for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
         s.servoTarget[v] = g_servo[v].target();
         s.servoActual[v] = g_servo[v].actual();
+        s.servoFitted[v] = g_servo[v].attached();
     }
+    s.homingRunning = Homing::running();
     s.animState     = show.state;
     s.animIntensity = show.intensity;
     s.animStep      = AnimationEngine::stepIndex();

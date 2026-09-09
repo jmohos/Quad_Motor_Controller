@@ -39,6 +39,12 @@ public:
 
     static void update(float dt);          // call once per tick while in HOME
 
+    // Operator abort. Stops the motors and leaves the axes unhomed - a
+    // deliberate decision, so deliberately NOT a fault. The state machine
+    // then leaves HOME for the normal operating state.
+    static void halt();
+    static bool running();                 // any sequencer still driving
+
     static bool allDone();                 // no sequencer still active
     static bool driving(uint8_t m);        // Homing currently commands motor m
     static bool homed(uint8_t m) { return m < Board::NUM_MOTORS && _homed[m]; }
