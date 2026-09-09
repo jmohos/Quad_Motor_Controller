@@ -286,9 +286,23 @@ void Console::printBanner() {
     Snapshot s = SharedState::read();
     Serial.println();
     Serial.printf("%s v%s\r\n", g_fwName, g_fwVer);
-    Serial.printf("station %u | state %s | faults 0x%04lx | type 'help'\r\n",
-                  Settings::d.stationId, sysStateName(s.state),
-                  (unsigned long)s.faultsActive);
+    Serial.printf("station %u | state %s | type 'help'\r\n",
+                  Settings::d.stationId, sysStateName(s.state));
+
+    // Losing or upgrading a stored configuration is never silent.
+    switch (Settings::loadResult()) {
+        case Settings::LoadResult::DEFAULTED:
+            Serial.println("*** SETTINGS WERE RESET TO FACTORY DEFAULTS ***");
+            Serial.println("    No valid stored configuration was found. Re-enter this");
+            Serial.println("    board's settings (see docs/motor_setup_guide.md) and save.");
+            break;
+        case Settings::LoadResult::MIGRATED:
+            Serial.printf("settings upgraded from v%u - run 'cfg save' to persist\r\n",
+                          Settings::migratedFrom());
+            break;
+        default:
+            break;
+    }
 }
 
 void Console::printPrompt() {
@@ -381,6 +395,12 @@ void Console::cmdStatus() {
                   animStateName(s.animState), s.animIntensity,
                   AnimationEngine::programName(),
                   s.animStep + 1, s.animSteps);
+    if (Settings::loadResult() == Settings::LoadResult::DEFAULTED) {
+        Serial.println("settings  : *** RESET TO DEFAULTS - re-enter and save ***");
+    } else if (Settings::loadResult() == Settings::LoadResult::MIGRATED) {
+        Serial.printf("settings  : upgraded from v%u - 'cfg save' to persist\r\n",
+                      Settings::migratedFrom());
+    }
     Serial.print("faults    : active ");
     printFaultNames(s.faultsActive);
     Serial.print(" | latched ");
