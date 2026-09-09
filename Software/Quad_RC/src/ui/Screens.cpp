@@ -14,8 +14,15 @@
 // 21 characters at 6 px is 126 px, so a full-width row must start at x<=2
 // or its last glyph is clipped off the right edge.
 static constexpr int16_t X0  = 1;
-static constexpr int16_t Y0  = 34;
+// The 13 body rows must end inside the 160 px panel: the last one starts at
+// Y0 + 12*ROW and is 8 px tall, so Y0 = 32 lands it exactly on rows 152-159.
+// Starting at 34 pushed it to 162 and cut the bottom row in half.
+static constexpr int16_t Y0  = 32;
 static constexpr int16_t ROW = 10;
+
+static constexpr uint8_t LAST_ROW = 12;
+static_assert(Y0 + LAST_ROW * ROW + Tft::CHAR_H <= Tft::H,
+              "body row 12 would run off the bottom of the panel");
 
 static int16_t rowY(uint8_t r) { return Y0 + r * ROW; }
 

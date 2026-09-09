@@ -36,10 +36,10 @@ static const MotorProfile kProfiles[] = {
         .countsPerRev = 1600,              // 400 PPR x 4 edges
         .gearRatio    = 21.5f,
 
-        .velKp = 2.087f, .velKi = 0.269f, .velKd = 0.0f,
+        .velKp = 1.100f, .velKi = 0.100f, .velKd = 0.0f,
         .velMaxQpps = 8600,
 
-        .posKp = 3.0f, .posKi = 0.0f, .posKd = 0.0f,
+        .posKp = 3.0f, .posKi = 0.5f, .posKd = 0.0f,
 
         .travelMinDeg = 0.0f, .travelMaxDeg = 180.0f,
         .traverseVelDps = 10.0f,

@@ -46,10 +46,14 @@ the label gets shorter — nothing wraps, nothing overlaps.
 |-----------|---------|--------|---------------------------------------------------------------|
 | Banner    | 0–17    | 18 px  | state name (size 2) and station, background coloured by state |
 | Title bar | 18–29   | 12 px  | screen name and ring position, on black                       |
-| Body      | 30–159  | 130 px | 13 rows at 10 px pitch, first row at y = 34                   |
+| Body      | 30–159  | 130 px | 13 rows at 10 px pitch, first row at y = 32                   |
 
 The banner answers **"what is the machine doing"**; the title bar answers
 **"what am I looking at"**. They never share a row.
+
+Body rows are numbered 0–12 and drawn at `y = 32 + 10n`, so row 12 occupies
+y 152–159 and the last row lands exactly on the bottom edge. A row below 12,
+or a first row lower than y = 32, runs off the panel and is cut in half.
 
 ---
 
