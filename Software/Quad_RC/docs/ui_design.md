@@ -22,17 +22,23 @@ don't fit in 21, the label gets shorter — nothing wraps, nothing overlaps.
 ### Fixed vertical structure
 
 ```
- y=0    +---------------------+
-        |  STATE         ST 6 |  banner: 18 px, coloured by state
- y=18   +---------------------+
-        | Motor 1         2/7 |  title bar: 12 px, black, screen name + place
- y=30   +---------------------+
-        |                     |
-        |  body: 13 rows      |  rows at 10 px pitch, y = 34 + 10n
-        |  of 21 chars        |
-        |                     |
- y=160  +---------------------+
++---------------------+
+|  STATE         ST 6 |
++---------------------+
+| Motor 1         2/7 |
++---------------------+
+|                     |
+|  body: 13 rows      |
+|  of 21 chars        |
+|                     |
++---------------------+
 ```
+
+| Band | y range | Height | Contents |
+|---|---|---|---|
+| Banner | 0–17 | 18 px | state name (size 2) and station, background coloured by state |
+| Title bar | 18–29 | 12 px | screen name and ring position, on black |
+| Body | 30–159 | 130 px | 13 rows at 10 px pitch, first row at y = 34 |
 
 Two separate bars is the fix for the unusable first attempt: the **banner
 answers "what is the machine doing"** and never changes shape, while the
@@ -94,14 +100,16 @@ the operator selects local operation through the interface.
 
 ## 3. Screens
 
-Mockups are literal: 21 characters wide, one line per display row.
+Mockups are literal: every box is exactly 21 characters wide between the
+borders, and each row is one display row. Nothing is annotated inside a box —
+notes follow underneath — so the boxes can be read as the screen itself.
 
 ### Boot — state screen
 
 Conveys: how far startup got, and what was found. Adjustable: nothing.
 
 ```
-+---------------------+   banner: IDLE blue
++---------------------+
 | BOOT           ST 6 |
 | Starting        --- |
 +---------------------+
@@ -122,7 +130,7 @@ Conveys: what each motor is doing right now and how long it has been at it.
 Adjustable: nothing (a failure aborts to FAULT on its own).
 
 ```
-+---------------------+   banner: CAUTION yellow
++---------------------+
 | HOMING         ST 6 |
 | Homing          --- |
 +---------------------+
@@ -149,11 +157,11 @@ the click is refused with a brief note — the station must not fight its
 controller.
 
 ```
-+---------------------+   banner: RUN green / CAUTION yellow
++---------------------+
 | LOCAL          ST 6 |
 | Run             1/7 |
 +---------------------+
-|  RUNNING            |   size 2, green when running, blue when stopped
+|  RUNNING            |
 | Robot  step 2/4 40% |
 +---------------------+
 | M1 POS  118.4>120.0 |
@@ -166,6 +174,10 @@ controller.
 | click: run/stop     |
 +---------------------+
 ```
+
+Notes: banner is green in REMOTE, yellow in LOCAL. `RUNNING` is the only
+size-2 text on the screen — green while running, blue when stopped. The
+`faults` line turns red whenever anything is active.
 
 ### Motor 1 / Motor 2 — ring 2/7 and 3/7
 
@@ -185,12 +197,17 @@ or the console.
 | target  120.00      |
 | vel      12.30      |
 | enc      11312      |
-| cmd       1176 qpps |   or "duty  21.4 %" on BTS
+| cmd       1176 qpps |
 +---------------------+
 | home    done homed  |
 | endstop open        |
 +---------------------+
 ```
+
+Notes: the `cmd` row shows `qpps` on a Roboclaw channel and `duty  21.4 %`
+on a BTS7960 one — the same row, carrying whichever number that backend
+actually commands. `mode` takes the motor's state colour; `endstop` turns
+yellow when the switch is made.
 
 ### Servos — ring 4/7
 
@@ -223,11 +240,11 @@ that channel's configured jog mode; **long press** releases and returns to
 Run. Navigating away always releases every channel.
 
 ```
-+---------------------+   banner: MANUAL orange
++---------------------+
 | MANUAL         ST 6 |
 | Manual          5/7 |
 +---------------------+
-| > M1 vel      12.0  |   '>' cursor; armed row shown in orange
+| > M1 vel      12.0  |
 |   M2 vel       0.0  |
 |   S3 deg     135.0  |
 |   S4 deg      45.0  |
@@ -239,6 +256,11 @@ Run. Navigating away always releases every channel.
 | hold:  exit manual  |
 +---------------------+
 ```
+
+Notes: banner is orange throughout. `>` marks the cursor; the armed row is
+drawn in orange while every other row stays grey, so exactly one row can
+ever look live. The value column shows the commanded value on the armed row
+and the measured position on the others.
 
 ### Link — ring 6/7
 
@@ -281,7 +303,7 @@ highlighted whenever there are unsaved changes.
 |   autorun     off   |
 |   endstop  rehome   |
 |   re-home now       |
-|   save     NEEDED   |   CAUTION colour while dirty
+|   save     NEEDED   |
 +---------------------+
 |                     |
 | click: change       |
@@ -289,18 +311,22 @@ highlighted whenever there are unsaved changes.
 +---------------------+
 ```
 
+Notes: the `save` row reads `saved` in grey normally and `NEEDED` in yellow
+whenever RAM differs from flash, so unsaved work is visible without opening
+the item.
+
 ### Faults — state screen
 
 Conveys: what stopped the machine, by name, and what the machine has done
 about it. Adjustable: **click acknowledges**.
 
 ```
-+---------------------+   banner: FAULT red
++---------------------+
 | FAULT          ST 6 |
 | Faults          --- |
 +---------------------+
-| ! RCLAW COMM        |   '!' = still active, red
-|   ENDSTOP M1        |   no mark = latched only, yellow
+| ! RCLAW COMM        |
+|   ENDSTOP M1        |
 |                     |
 +---------------------+
 | motors coasting     |
@@ -310,6 +336,12 @@ about it. Adjustable: **click acknowledges**.
 | click: acknowledge  |
 +---------------------+
 ```
+
+Notes: banner is red. A leading `!` marks a fault that is **still active**,
+drawn in red; an unmarked row is latched history only, drawn in yellow. That
+distinction is what tells an operator whether acknowledging will succeed.
+After a click the hint line reports `acknowledged` or `cause still active`
+for a couple of seconds.
 
 ---
 
