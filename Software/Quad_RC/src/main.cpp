@@ -27,6 +27,7 @@
 #include "system/SharedState.h"
 #include "system/StateMachine.h"
 #include "system/States.h"
+#include "ui/Ui.h"
 
 static constexpr const char* kFirmwareName    = "Quad Motor Controller";
 static constexpr const char* kFirmwareVersion = "2.0.0-phase6";
@@ -65,6 +66,7 @@ void setup() {
     Serial.begin(115200);
     Console::begin(kFirmwareName, kFirmwareVersion);
     AnimComSlave::begin();
+    Ui::begin();
 
     g_core0Ready = true;   // release core 1
 }
@@ -72,6 +74,7 @@ void setup() {
 void loop() {
     AnimComSlave::poll();
     Console::poll();
+    Ui::poll();
     digitalWrite(Board::STATUS_LED, (millis() / 500) & 1);   // 1 Hz heartbeat
     delay(1);
 }
@@ -180,6 +183,9 @@ static void applyStateToChannels(SysState state, float dt, uint32_t nowMs,
                 case JogKind::DUTY:     ch->setDutyPct(jr.value);  driven[m] = true; break;
                 default: break;
             }
+        }
+        for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
+            if (JogBus::servoActive(v)) g_servo[v].setTarget(JogBus::servoDeg(v));
         }
         break;
 

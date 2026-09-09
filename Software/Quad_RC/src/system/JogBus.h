@@ -24,7 +24,15 @@ public:
     static JogRequest get(uint8_t motor);                        // core 1
     static void clearAll();
 
+    // Servos 3/4 under manual control. active=false leaves the servo to
+    // whatever else commands it (the animation, or its startup position).
+    static void setServo(uint8_t servo, bool active, float deg);
+    static bool servoActive(uint8_t servo);
+    static float servoDeg(uint8_t servo);
+
 private:
     static mutex_t    _mtx;
     static JogRequest _req[Board::NUM_MOTORS];
+    static bool       _servoActive[Board::NUM_SERVOS];
+    static float      _servoDeg[Board::NUM_SERVOS];
 };
