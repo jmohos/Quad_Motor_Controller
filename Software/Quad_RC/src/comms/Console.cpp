@@ -572,6 +572,22 @@ void Console::cmdJog(int argc, char** argv) {
     else if (strcasecmp(argv[2], "duty") == 0) kind = JogKind::DUTY;
     else { Serial.println("kind must be vel, pos, duty, or stop"); return; }
 
+    // Closed-loop jogs need feedback. The channels refuse them anyway; say so
+    // here rather than leaving the operator watching a motionless motor.
+    const MotorSettings& ms = Settings::d.motor[m];
+    bool noEncoder = ms.encoderType == (uint8_t)EncoderType::NONE;
+    bool isRoboclaw = ms.motorType == (uint8_t)MotorType::ROBOCLAW;
+    if (noEncoder && kind == JogKind::POSITION) {
+        Serial.printf("refused - m%u has no encoder, so there is no position to servo to\r\n", m + 1);
+        return;
+    }
+    if (noEncoder && kind == JogKind::VELOCITY && isRoboclaw) {
+        Serial.printf("refused - m%u is a roboclaw with no encoder: it closes its own\r\n", m + 1);
+        Serial.println("          velocity loop, so a speed command would wind up to full");
+        Serial.println("          output. Use 'jog duty' on this channel.");
+        return;
+    }
+
     JogBus::set(m, kind, v);
     Serial.printf("m%u jog %s %.2f\r\n", m + 1, argv[2], v);
     if (StateMachine::state() != SysState::MANUAL_LOCAL_OP) {

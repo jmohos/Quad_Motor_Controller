@@ -71,12 +71,18 @@ bool RoboclawChannel::begin() {
     return true;
 }
 
+bool RoboclawChannel::closedLoopOk() const {
+    return Settings::d.motor[_m].encoderType != (uint8_t)EncoderType::NONE;
+}
+
 void RoboclawChannel::setVelocity(float dps) {
+    if (!closedLoopOk()) return;   // would wind the Roboclaw up to full output
     _mode = ChannelMode::VELOCITY;
     _target = dps;
 }
 
 void RoboclawChannel::setPosition(float deg) {
+    if (!closedLoopOk()) return;   // no reference to servo to
     const MotorSettings& ms = Settings::d.motor[_m];
     if (_mode != ChannelMode::POSITION) _posPid.reset();
     _mode = ChannelMode::POSITION;
@@ -299,7 +305,10 @@ void RoboclawChannel::serviceBus(uint32_t tick) {
         uint8_t m = (tick % 8 == 0) ? 0 : 1;
         if (!motorIsRoboclaw(m)) break;
         RoboclawChannel* c = _ch[m];
-        if (c->_mode == ChannelMode::COAST || c->_mode == ChannelMode::DUTY) {
+        // Without an encoder the only safe command is duty - a speed command
+        // would be regulated against feedback that does not exist.
+        if (c->_mode == ChannelMode::COAST || c->_mode == ChannelMode::DUTY ||
+            !c->closedLoopOk()) {
             txResult(_rc.setDuty(m, c->_outDuty));
         } else {
             txResult(_rc.setVelocity(m, c->_outQpps));

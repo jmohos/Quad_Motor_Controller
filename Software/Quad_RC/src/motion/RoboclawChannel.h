@@ -46,6 +46,12 @@ public:
     float target() const override      { return _target; }
     ChannelMode mode() const override  { return _mode; }
 
+    // A Roboclaw closes its velocity loop on its own encoder. With none
+    // fitted, any closed-loop command gives it an error it can never reduce,
+    // so it winds up to full output - and the runaway detector is blind
+    // because there is nothing to measure. Such a channel is duty-only.
+    bool closedLoopOk() const;
+
     int32_t encCounts() const { return _counts; }
     int32_t cmdQpps() const   { return _outQpps; }
     const FollowMonitor& follow() const { return _follow; }
