@@ -25,10 +25,10 @@ cfg show m1                     # review it
 cfg save                        # persist
 ```
 
-| Profile | Hardware | Status |
-|---|---|---|
+| Profile         | Hardware                                                               | Status         |
+|-----------------|------------------------------------------------------------------------|----------------|
 | `rc-wheelchair` | Roboclaw + quadrature encoder + home switch, 12 V wheelchair gearmotor | bench-verified |
-| `bts-wiper` | BTS7960 + AS5600 encoder + home switch, 12 V wiper motor | bench-tuned |
+| `bts-wiper`     | BTS7960 + AS5600 encoder + home switch, 12 V wiper motor               | bench-tuned    |
 
 A profile sets one motor channel only — station identity and servos are
 untouched — and writes nothing to flash until `cfg save`, so trying one
@@ -95,11 +95,11 @@ before picking them.
 
 ## The three control modes
 
-| Mode | Command | Needs feedback? | Clamped by |
-|---|---|---|---|
-| **Duty** — open loop | `jog mN duty <±%>` | no | nothing but the endstop interlock. **Not** travel-limited |
-| **Velocity** — deg/s | `jog mN vel <±deg/s>` | closed loop needs an encoder; without one it becomes duty (below) | `maxvel`, `accel` |
-| **Position** — degrees | `jog mN pos <deg>` | **yes, required** | `travelmin`/`travelmax`, `traversevel` |
+| Mode                   | Command               | Needs feedback?                                                   | Clamped by                                                |
+|------------------------|-----------------------|-------------------------------------------------------------------|-----------------------------------------------------------|
+| **Duty** — open loop   | `jog mN duty <±%>`    | no                                                                | nothing but the endstop interlock. **Not** travel-limited |
+| **Velocity** — deg/s   | `jog mN vel <±deg/s>` | closed loop needs an encoder; without one it becomes duty (below) | `maxvel`, `accel`                                         |
+| **Position** — degrees | `jog mN pos <deg>`    | **yes, required**                                                 | `travelmin`/`travelmax`, `traversevel`                    |
 
 Duty is the bring-up mode: it bypasses every loop, so it cannot run away
 and is how polarity is verified. It is also the only mode that ignores
@@ -107,23 +107,23 @@ travel limits, so treat it as a bench tool rather than a show mode.
 
 ## Valid feedback combinations
 
-| `encoder` | Works with | How it is read |
-|---|---|---|
-| `quad` | `roboclaw` | Encoder wired to the Roboclaw, which closes the velocity loop itself. The Pico reads position back over serial |
-| `as5600` | `bts7960` | I²C to the Pico, which closes **both** the velocity and position loops |
-| `none` | either | Open loop only — see below |
+| `encoder` | Works with | How it is read                                                                                                 |
+|-----------|------------|----------------------------------------------------------------------------------------------------------------|
+| `quad`    | `roboclaw` | Encoder wired to the Roboclaw, which closes the velocity loop itself. The Pico reads position back over serial |
+| `as5600`  | `bts7960`  | I²C to the Pico, which closes **both** the velocity and position loops                                         |
+| `none`    | either     | Open loop only — see below                                                                                     |
 
 The two are not interchangeable: a quadrature encoder has no path to the
 Pico, and the AS5600 has no path to the Roboclaw.
 
 ## What each configuration can do
 
-| Configuration | Duty | Velocity | Position | Homing | Animation steps |
-|---|---|---|---|---|---|
-| `roboclaw` + `quad` | yes | closed loop | yes | with a switch | all |
-| `roboclaw` + `none` | yes | **refused** | **refused** | no | none usable |
-| `bts7960` + `as5600` | yes | closed loop | yes | with a switch | all |
-| `bts7960` + `none` | yes | open loop → duty | no | no | `VELOCITY`, `STOP`, `NONE` |
+| Configuration        | Duty | Velocity         | Position    | Homing        | Animation steps            |
+|----------------------|------|------------------|-------------|---------------|----------------------------|
+| `roboclaw` + `quad`  | yes  | closed loop      | yes         | with a switch | all                        |
+| `roboclaw` + `none`  | yes  | **refused**      | **refused** | no            | none usable                |
+| `bts7960` + `as5600` | yes  | closed loop      | yes         | with a switch | all                        |
+| `bts7960` + `none`   | yes  | open loop → duty | no          | no            | `VELOCITY`, `STOP`, `NONE` |
 
 ## Running without an encoder
 
@@ -226,10 +226,10 @@ Convention: positive command = encoder counts up = `pos` increases.
 
 There are **two independent** things to get right, and one setting for each:
 
-| Problem | Symptom | Fix |
-|---|---|---|
-| Motor and encoder disagree | Positive drive makes counts go **down**. Closed loop has positive feedback and runs away | Fix the *relationship* — see below |
-| The whole channel faces the wrong way | Drive and counts agree, but the figure moves the opposite way to the show | `cfg set m1.invert on` |
+| Problem                               | Symptom                                                                                  | Fix                                |
+|---------------------------------------|------------------------------------------------------------------------------------------|------------------------------------|
+| Motor and encoder disagree            | Positive drive makes counts go **down**. Closed loop has positive feedback and runs away | Fix the *relationship* — see below |
+| The whole channel faces the wrong way | Drive and counts agree, but the figure moves the opposite way to the show                | `cfg set m1.invert on`             |
 
 `invert` flips command **and** feedback together, so it redefines which way
 is "forward" for the mechanism while leaving the two consistent. It cannot
@@ -407,11 +407,11 @@ Sanity numbers this implies:
 
 Settings that must be kept consistent with each other on any board:
 
-| If you change… | Also check… |
-|---|---|
+| If you change…     | Also check…                                                                            |
+|--------------------|----------------------------------------------------------------------------------------|
 | `homespeed` (down) | `hometimeout` — it must exceed `homedist / homespeed`; the console warns if it doesn't |
-| `homeoffset` | must be larger than the distance your switch needs to release |
-| `travelmax` | it is the safety clamp for every animation step and remote command |
+| `homeoffset`       | must be larger than the distance your switch needs to release                          |
+| `travelmax`        | it is the safety clamp for every animation step and remote command                     |
 
 ---
 
@@ -559,11 +559,11 @@ The board plays the program matching its `station` ID. Programs live as data
 tables in [`src/animation/Stations.cpp`](../src/animation/Stations.cpp) —
 adding a station is a table entry, not new code. Currently defined:
 
-| Station | Name | Motion |
-|---|---|---|
-| 3 | Generator | both motors rotate continuously at 60 deg/s |
-| 6 | Robot | both motors sweep 0 → 180° with a 1 s hold at each end, servos mirror |
-| 7 | Meter | motor 1 sweeps to 180°, holds 2 s, returns to 0°, holds 1.5 s |
+| Station | Name      | Motion                                                                |
+|---------|-----------|-----------------------------------------------------------------------|
+| 3       | Generator | both motors rotate continuously at 60 deg/s                           |
+| 6       | Robot     | both motors sweep 0 → 180° with a 1 s hold at each end, servos mirror |
+| 7       | Meter     | motor 1 sweeps to 180°, holds 2 s, returns to 0°, holds 1.5 s         |
 
 How a program is written — **all four channels in every step**. Each field
 is an array indexed by channel: `[0]`/`[1]` are motors 1/2, and the servo
@@ -756,7 +756,7 @@ faulted first.
 ## Key reference
 
 | Key | Unit / values | Meaning |
-|---|---|---|
+|-----|---------------|---------|
 Where a setting's units or applicability depend on the driver, both are
 given below. `cfg show` prints only the one matching each channel's actual
 type, so you see the real engineering unit for the hardware in front of you:
@@ -767,36 +767,36 @@ m1.velmaxqpps   = 4096       # BTS: unused - maxvel is the speed clamp here
 m1.idle         = coast      # BTS: coast still BRAKES - driver enables are not routed
 ```
 
-| Key | Unit / values | Applies to | Meaning |
-|---|---|---|---|
-| `station` | 1–254 | both | AnimCom RS485 station ID; selects the animation program |
-| `rcaddr` | 128 default | **roboclaw** | Roboclaw packet-serial address |
-| `autorun` | off, on | both | off = stay as last commanded when the master is silent; on = perform locally |
-| `endstophit` | rehome, fault, warn | both | what to do when a homed axis strikes its switch |
-| `mN.type` | roboclaw, bts7960, none | both | drive electronics, or `none` if no motor is fitted |
-| `mN.encoder` | quad, as5600, none | both | feedback source — `quad` is read via the Roboclaw, `as5600` via the Pico's I²C |
-| `mN.endstop` | none, switch | both | homing/limit switch fitted |
-| `mN.cpr` | counts | both | counts per motor shaft rev. **RC:** quadrature PPR × 4. **BTS:** 4096 for an AS5600 (12-bit, one turn) |
-| `mN.gearratio` | ratio | both | motor revs per output rev |
-| `mN.invert` | off, on | both | flip logical direction — command **and** feedback together |
-| `mN.encinvert` | off, on | **bts7960** | **BTS:** flips the AS5600 sign only. **RC:** ignored — swap encoder A/B or motor leads instead |
-| `mN.idle` | coast, hold | *both, differs* | **RC:** `coast` removes drive, shaft free. **BTS:** `coast` still **brakes** — the board does not route the driver enables |
-| `mN.velkp` | gain | *both, differs* | **RC:** Roboclaw gain, QPPS domain, pushed to the controller. **BTS:** Pico gain, **%duty per deg/s** |
-| `mN.velki` | gain | *both, differs* | **RC:** as above. **BTS:** Pico gain, **%duty per deg** of accumulated error |
-| `mN.velkd` | gain | *both, differs* | **RC:** as above. **BTS:** Pico gain, **%duty per deg/s²** |
-| `mN.velmaxqpps` | QPPS | **roboclaw** | **RC:** encoder counts/sec free-run from autotune; scales the Roboclaw PID. **BTS:** unused — `maxvel` is the clamp |
-| `mN.poskp/ki/kd` | float | both | Pico position outer-loop PID |
-| `mN.travelmin/max` | deg | both | position-command clamp; also the safety clamp for animation steps |
-| `mN.traversevel` | deg/s | both | default position-move speed |
-| `mN.accel` | deg/s² | both | accel/decel ramp on all velocity commands |
-| `mN.maxvel` | deg/s | both | absolute speed clamp |
-| `mN.jog` | duty, vel, pos | both | manual-mode knob behavior |
-| `mN.homeonstart` | off, on | both | home this motor during startup |
-| `mN.homedir` | cw, ccw | both | homing seek direction |
-| `mN.homespeed` | deg/s | both | homing creep speed |
-| `mN.hometimeout` | s | both | homing abort limit |
-| `mN.homedist` | deg | both | homing travel abort limit |
-| `mN.homeoffset` | deg | both | advance this far off the switch after tripping; that point becomes 0° |
-| `sN.min/max` | deg | both | servo command clamp (s3, s4) |
-| `sN.startup` | deg | both | servo startup position |
-| `sN.slew` | deg/s | both | servo max slew rate |
+| Key                | Unit / values           | Applies to      | Meaning                                                                                                                    |
+|--------------------|-------------------------|-----------------|----------------------------------------------------------------------------------------------------------------------------|
+| `station`          | 1–254                   | both            | AnimCom RS485 station ID; selects the animation program                                                                    |
+| `rcaddr`           | 128 default             | **roboclaw**    | Roboclaw packet-serial address                                                                                             |
+| `autorun`          | off, on                 | both            | off = stay as last commanded when the master is silent; on = perform locally                                               |
+| `endstophit`       | rehome, fault, warn     | both            | what to do when a homed axis strikes its switch                                                                            |
+| `mN.type`          | roboclaw, bts7960, none | both            | drive electronics, or `none` if no motor is fitted                                                                         |
+| `mN.encoder`       | quad, as5600, none      | both            | feedback source — `quad` is read via the Roboclaw, `as5600` via the Pico's I²C                                             |
+| `mN.endstop`       | none, switch            | both            | homing/limit switch fitted                                                                                                 |
+| `mN.cpr`           | counts                  | both            | counts per motor shaft rev. **RC:** quadrature PPR × 4. **BTS:** 4096 for an AS5600 (12-bit, one turn)                     |
+| `mN.gearratio`     | ratio                   | both            | motor revs per output rev                                                                                                  |
+| `mN.invert`        | off, on                 | both            | flip logical direction — command **and** feedback together                                                                 |
+| `mN.encinvert`     | off, on                 | **bts7960**     | **BTS:** flips the AS5600 sign only. **RC:** ignored — swap encoder A/B or motor leads instead                             |
+| `mN.idle`          | coast, hold             | *both, differs* | **RC:** `coast` removes drive, shaft free. **BTS:** `coast` still **brakes** — the board does not route the driver enables |
+| `mN.velkp`         | gain                    | *both, differs* | **RC:** Roboclaw gain, QPPS domain, pushed to the controller. **BTS:** Pico gain, **%duty per deg/s**                      |
+| `mN.velki`         | gain                    | *both, differs* | **RC:** as above. **BTS:** Pico gain, **%duty per deg** of accumulated error                                               |
+| `mN.velkd`         | gain                    | *both, differs* | **RC:** as above. **BTS:** Pico gain, **%duty per deg/s²**                                                                 |
+| `mN.velmaxqpps`    | QPPS                    | **roboclaw**    | **RC:** encoder counts/sec free-run from autotune; scales the Roboclaw PID. **BTS:** unused — `maxvel` is the clamp        |
+| `mN.poskp/ki/kd`   | float                   | both            | Pico position outer-loop PID                                                                                               |
+| `mN.travelmin/max` | deg                     | both            | position-command clamp; also the safety clamp for animation steps                                                          |
+| `mN.traversevel`   | deg/s                   | both            | default position-move speed                                                                                                |
+| `mN.accel`         | deg/s²                  | both            | accel/decel ramp on all velocity commands                                                                                  |
+| `mN.maxvel`        | deg/s                   | both            | absolute speed clamp                                                                                                       |
+| `mN.jog`           | duty, vel, pos          | both            | manual-mode knob behavior                                                                                                  |
+| `mN.homeonstart`   | off, on                 | both            | home this motor during startup                                                                                             |
+| `mN.homedir`       | cw, ccw                 | both            | homing seek direction                                                                                                      |
+| `mN.homespeed`     | deg/s                   | both            | homing creep speed                                                                                                         |
+| `mN.hometimeout`   | s                       | both            | homing abort limit                                                                                                         |
+| `mN.homedist`      | deg                     | both            | homing travel abort limit                                                                                                  |
+| `mN.homeoffset`    | deg                     | both            | advance this far off the switch after tripping; that point becomes 0°                                                      |
+| `sN.min/max`       | deg                     | both            | servo command clamp (s3, s4)                                                                                               |
+| `sN.startup`       | deg                     | both            | servo startup position                                                                                                     |
+| `sN.slew`          | deg/s                   | both            | servo max slew rate                                                                                                        |

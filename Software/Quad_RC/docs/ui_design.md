@@ -10,11 +10,11 @@ overlapping fields and no way to tell which screen was showing.
 
 The panel is 128 wide × 160 tall, portrait. The font is 6×8 per size step:
 
-| Text size | Chars per line | Line height | Use |
-|---|---|---|---|
-| 1 | 21 | 8 px | everything by default |
-| 2 | 10 | 16 px | the one value a screen is about |
-| 3 | 7 | 24 px | not used — too little fits |
+| Text size | Chars per line | Line height | Use                             |
+|-----------|----------------|-------------|---------------------------------|
+| 1         | 21             | 8 px        | everything by default           |
+| 2         | 10             | 16 px       | the one value a screen is about |
+| 3         | 7              | 24 px       | not used — too little fits      |
 
 Every layout below is written to **21 characters**. If a label and value
 don't fit in 21, the label gets shorter — nothing wraps, nothing overlaps.
@@ -34,11 +34,11 @@ don't fit in 21, the label gets shorter — nothing wraps, nothing overlaps.
 +---------------------+
 ```
 
-| Band | y range | Height | Contents |
-|---|---|---|---|
-| Banner | 0–17 | 18 px | state name (size 2) and station, background coloured by state |
-| Title bar | 18–29 | 12 px | screen name and ring position, on black |
-| Body | 30–159 | 130 px | 13 rows at 10 px pitch, first row at y = 34 |
+| Band      | y range | Height | Contents                                                      |
+|-----------|---------|--------|---------------------------------------------------------------|
+| Banner    | 0–17    | 18 px  | state name (size 2) and station, background coloured by state |
+| Title bar | 18–29   | 12 px  | screen name and ring position, on black                       |
+| Body      | 30–159  | 130 px | 13 rows at 10 px pitch, first row at y = 34                   |
 
 Two separate bars is the fix for the unusable first attempt: the **banner
 answers "what is the machine doing"** and never changes shape, while the
@@ -63,22 +63,22 @@ Two levels, so "where am I" is always recoverable with one gesture.
 Knob grammar, unchanged from the architecture plan and identical on every
 screen:
 
-| Gesture | Meaning |
-|---|---|
-| Turn | move between screens, or between items once inside one |
-| Click | select / enter / act |
-| Long press | back, cancel, or return to Run |
+| Gesture    | Meaning                                                |
+|------------|--------------------------------------------------------|
+| Turn       | move between screens, or between items once inside one |
+| Click      | select / enter / act                                   |
+| Long press | back, cancel, or return to Run                         |
 
 ### State → screen mapping
 
-| System state | Screen shown | Ring available? |
-|---|---|---|
-| BOOT | Boot | no |
-| HOME | Homing | no |
-| ONLINE_REMOTE_OP | Run (ring default) | yes |
-| OFFLINE_LOCAL_OP | Run (ring default) | yes |
-| MANUAL_LOCAL_OP | Manual | yes |
-| FAULT | Faults | no |
+| System state     | Screen shown       | Ring available? |
+|------------------|--------------------|-----------------|
+| BOOT             | Boot               | no              |
+| HOME             | Homing             | no              |
+| ONLINE_REMOTE_OP | Run (ring default) | yes             |
+| OFFLINE_LOCAL_OP | Run (ring default) | yes             |
+| MANUAL_LOCAL_OP  | Manual             | yes             |
+| FAULT            | Faults             | no              |
 
 MANUAL is *entered by navigating to the Manual screen* and asking for
 control; leaving that screen releases it. That matches the design notes:
@@ -86,15 +86,15 @@ the operator selects local operation through the interface.
 
 ### The ring
 
-| # | Screen | Purpose |
-|---|---|---|
-| 1 | Run | what the show is doing — the default |
-| 2 | Motor 1 | everything about M1 |
-| 3 | Motor 2 | everything about M2 |
-| 4 | Servos | S3/S4 |
-| 5 | Manual | operator drives a channel |
-| 6 | Link | AnimCom health and identity |
-| 7 | Config | the few settings changed in the field |
+| # | Screen  | Purpose                               |
+|---|---------|---------------------------------------|
+| 1 | Run     | what the show is doing — the default  |
+| 2 | Motor 1 | everything about M1                   |
+| 3 | Motor 2 | everything about M2                   |
+| 4 | Servos  | S3/S4                                 |
+| 5 | Manual  | operator drives a channel             |
+| 6 | Link    | AnimCom health and identity           |
+| 7 | Config  | the few settings changed in the field |
 
 ---
 
@@ -350,15 +350,15 @@ for a couple of seconds.
 Unchanged from the architecture plan, and the only place colour is decided
 is `ui/Theme.h`.
 
-| Colour | Means | Where it appears |
-|---|---|---|
-| Green | running / healthy | banner in REMOTE, "RUNNING", healthy values |
+| Colour | Means                  | Where it appears                                           |
+|--------|------------------------|------------------------------------------------------------|
+| Green  | running / healthy      | banner in REMOTE, "RUNNING", healthy values                |
 | Yellow | transitional / caution | banner in HOMING and LOCAL, latched faults, unsaved config |
-| Red | fault | banner in FAULT, active faults |
-| Blue | idle on purpose | banner in BOOT, "STOPPED" |
-| Orange | operator has control | banner in MANUAL, the armed row |
-| White | live data | values |
-| Grey | labels, units, hints | everything not a value |
+| Red    | fault                  | banner in FAULT, active faults                             |
+| Blue   | idle on purpose        | banner in BOOT, "STOPPED"                                  |
+| Orange | operator has control   | banner in MANUAL, the armed row                            |
+| White  | live data              | values                                                     |
+| Grey   | labels, units, hints   | everything not a value                                     |
 
 A value is never coloured to mean something a label could say. Colour
 carries state; text carries detail.
