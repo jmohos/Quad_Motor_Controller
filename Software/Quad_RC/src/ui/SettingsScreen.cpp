@@ -12,8 +12,11 @@
 //  Groups mirror the console's cfg namespaces so the two agree.
 // =============================================================================
 static constexpr int16_t X0  = 1;   // see Screens.cpp: 21 chars need x<=2
-static constexpr int16_t Y0  = 34;
+static constexpr int16_t Y0  = 32;   // see Screens.cpp: row 12 must end by 159
 static constexpr int16_t ROW = 10;
+static_assert(Y0 + 12 * ROW + Tft::CHAR_H <= Tft::H,
+              "body row 12 would run off the bottom of the panel");
+
 static int16_t rowY(uint8_t r) { return Y0 + r * ROW; }
 
 namespace {
