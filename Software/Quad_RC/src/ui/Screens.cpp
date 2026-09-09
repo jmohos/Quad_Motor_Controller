@@ -11,7 +11,9 @@
 
 // Layout per docs/ui_design.md. Rows are a fixed pitch so every screen lines
 // up; nothing here invents a position of its own.
-static constexpr int16_t X0  = 3;
+// 21 characters at 6 px is 126 px, so a full-width row must start at x<=2
+// or its last glyph is clipped off the right edge.
+static constexpr int16_t X0  = 1;
 static constexpr int16_t Y0  = 34;
 static constexpr int16_t ROW = 10;
 
@@ -94,12 +96,13 @@ static const char* channelName(uint8_t ch) {
     return n[ch < 4 ? ch : 0];
 }
 
-// Columns 0-1 name, 3-6 token, 7-20 value right aligned (design section 3).
+// col 0 cursor, 1-2 name, 3 space, 4-7 token, 8-20 value right aligned.
+// The widths sum to exactly 21 so the row fills the panel without wrapping.
 static void drawChannelRow(uint8_t slot, uint8_t row, uint8_t ch,
                            const Snapshot& s, bool cursor) {
     ChannelState c = channelState(s, ch);
     Tft::field(slot, X0, rowY(row), 1, cursor ? Theme::DATA : c.colour, 21,
-               "%c%-2s %-4s%10s", cursor ? '>' : ' ',
+               "%c%-2s %-4s%13s", cursor ? '>' : ' ',
                channelName(ch), c.token, c.value);
 }
 
@@ -370,7 +373,7 @@ public:
             bool armed  = _armed && _sel == ch;
             if (armed) {
                 Tft::field((uint8_t)(1 + ch), X0, rowY((uint8_t)(2 + ch)), 1,
-                           Theme::MANUAL, 21, ">%-2s %-4s%10.1f",
+                           Theme::MANUAL, 21, ">%-2s %-4s%13.1f",
                            channelName(ch), jogLabel(ch), value(ch));
             } else {
                 drawChannelRow((uint8_t)(1 + ch), (uint8_t)(2 + ch), ch, s, cursor);
