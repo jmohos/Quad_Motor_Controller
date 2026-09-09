@@ -22,8 +22,12 @@ public:
     static void clear();
     static void invalidate();     // force every field to repaint (screen change)
 
-    // Full-width state banner across the top.
+    // Full-width state banner across the top: what the machine is doing.
     static void banner(const char* left, const char* right, uint16_t bg);
+
+    // The row below it: what the operator is looking at. Kept separate so the
+    // two can never collide, which is what made the first attempt unreadable.
+    static void titleBar(const char* text);
 
     static void rule(int16_t y);                       // horizontal separator
     static void text(int16_t x, int16_t y, uint8_t size, uint16_t fg,
@@ -40,6 +44,8 @@ public:
     static constexpr int16_t W = 128;
     static constexpr int16_t H = 160;
     static constexpr int16_t BANNER_H = 18;
+    static constexpr int16_t TITLE_Y  = 18;
+    static constexpr int16_t TITLE_H  = 12;
     static constexpr uint8_t CHAR_W = 6;    // Adafruit 5x7 font advance
     static constexpr uint8_t CHAR_H = 8;
     static constexpr uint8_t MAX_SLOTS = 48;

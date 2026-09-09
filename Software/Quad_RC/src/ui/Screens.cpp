@@ -2,480 +2,577 @@
 #include "Theme.h"
 #include "../animation/AnimationEngine.h"
 #include "../comms/AnimComProtocol.h"
-#include "../comms/AnimComSlave.h"
 #include "../drivers/Tft.h"
+#include "../motion/RoboclawChannel.h"
 #include "../system/Faults.h"
 #include "../system/JogBus.h"
 #include "../system/Settings.h"
 #include "../system/StateMachine.h"
 
-// Layout constants. Rows are a fixed pitch so every screen lines up - the old
-// interface's drifting field positions were part of why it read as clutter.
-static constexpr int16_t X0     = 4;
-static constexpr int16_t Y0     = Tft::BANNER_H + 4;
-static constexpr int16_t ROW    = 11;
-static constexpr int16_t ROW_BIG = 18;
+// Layout per docs/ui_design.md. Rows are a fixed pitch so every screen lines
+// up; nothing here invents a position of its own.
+static constexpr int16_t X0  = 3;
+static constexpr int16_t Y0  = 34;
+static constexpr int16_t ROW = 10;
 
-static int16_t rowY(uint8_t row) { return Y0 + row * ROW; }
+static int16_t rowY(uint8_t r) { return Y0 + r * ROW; }
 
-static const char* kModeShort[] = {"STOP", "VEL", "POS", "DUTY", "FREE"};
-static const char* kJogNames[]  = {"duty", "vel", "pos"};
+// =============================================================================
+//  The channel status row - the shared vocabulary of the whole interface
+//
+//  Four channels: 0/1 are the high-power motors, 2/3 the servos. Every screen
+//  that mentions a channel uses these tokens and this colour rule, so an
+//  operator learns them once.
+// =============================================================================
+struct ChannelState {
+    const char* token;     // NONE HOM POS VEL DC% STOP FREE
+    char        value[15]; // right-aligned numeric, or "--"
+    uint16_t    colour;
+};
 
-// Colour for a motor row: what the channel is doing right now.
-static uint16_t motorColour(const MotorSnap& m) {
+static ChannelState channelState(const Snapshot& s, uint8_t ch) {
+    ChannelState c{"NONE", "", Theme::LABEL};
+    snprintf(c.value, sizeof(c.value), "--");
+
+    if (ch >= Board::NUM_MOTORS) {                 // servo channel
+        uint8_t v = ch - Board::NUM_MOTORS;
+        if (!s.servoFitted[v]) return c;
+        c.token = "POS";
+        c.colour = Theme::RUN;
+        snprintf(c.value, sizeof(c.value), "%.2f", s.servoActual[v]);
+        return c;
+    }
+
+    const MotorSnap& m = s.motor[ch];
+    if (m.backend == BACKEND_NONE) return c;
+
+    const MotorSettings& cfg = Settings::d.motor[ch];
+    bool hasPos = cfg.encoderType != (uint8_t)EncoderType::NONE;
+
+    // Homing outranks the channel mode: it is what the axis is really doing.
+    bool homing = s.homePhase[ch] >= 1 && s.homePhase[ch] <= 4;
+    if (homing) {
+        c.token = "HOM";
+        c.colour = Theme::CAUTION;
+        if (hasPos) snprintf(c.value, sizeof(c.value), "%.2f", m.posDeg);
+        return c;
+    }
+
     switch ((ChannelMode)m.mode) {
         case ChannelMode::VELOCITY:
+            c.token = "VEL"; c.colour = Theme::RUN;
+            snprintf(c.value, sizeof(c.value), "%.2f", m.velDps);
+            break;
         case ChannelMode::POSITION:
-        case ChannelMode::DUTY:   return Theme::RUN;
-        case ChannelMode::STOP:   return Theme::IDLE;
-        default:                  return Theme::LABEL;   // coasting = released
+            c.token = "POS"; c.colour = Theme::RUN;
+            if (hasPos) snprintf(c.value, sizeof(c.value), "%.2f", m.posDeg);
+            break;
+        case ChannelMode::DUTY:
+            c.token = "DC%"; c.colour = Theme::RUN;
+            snprintf(c.value, sizeof(c.value), "%.1f", m.target);
+            break;
+        case ChannelMode::STOP:
+            c.token = "STOP"; c.colour = Theme::IDLE;
+            if (hasPos) snprintf(c.value, sizeof(c.value), "%.2f", m.posDeg);
+            break;
+        default:
+            c.token = "FREE"; c.colour = Theme::LABEL;
+            if (hasPos) snprintf(c.value, sizeof(c.value), "%.2f", m.posDeg);
+            break;
     }
+
+    // A fault on this axis outranks everything: the row turns red.
+    uint32_t chFaults = (1u << (FAULT_HOME_TIMEOUT_M1 + ch)) |
+                        (1u << (FAULT_HOME_DIST_M1 + ch)) |
+                        (1u << (FAULT_ENDSTOP_HIT_M1 + ch));
+    if (ch < 2 && (s.faultsActive & chFaults)) c.colour = Theme::FAULT;
+    return c;
+}
+
+static const char* channelName(uint8_t ch) {
+    static const char* n[] = {"M1", "M2", "M3", "M4"};
+    return n[ch < 4 ? ch : 0];
+}
+
+// Columns 0-1 name, 3-6 token, 7-20 value right aligned (design section 3).
+static void drawChannelRow(uint8_t slot, uint8_t row, uint8_t ch,
+                           const Snapshot& s, bool cursor) {
+    ChannelState c = channelState(s, ch);
+    Tft::field(slot, X0, rowY(row), 1, cursor ? Theme::DATA : c.colour, 21,
+               "%c%-2s %-4s%10s", cursor ? '>' : ' ',
+               channelName(ch), c.token, c.value);
 }
 
 // =============================================================================
-//  Home - "is this station healthy and running?"
+//  Booting - splash only, and a display self test
 // =============================================================================
-class HomeScreen : public Screen {
+class BootScreen : public Screen {
 public:
-    const char* name() const override { return "HOME"; }
+    const char* name() const override { return "Boot"; }
+    bool showsChrome() const override { return false; }
 
     void draw(const Snapshot& s) override {
-        // What the show is doing, in the largest type on the screen.
-        const char* act = (s.animState == ANIMCOM_STATE_RUN_AUTO) ? "RUNNING"
-                        : (s.animState == ANIMCOM_STATE_MANUAL)   ? "MASTER"
-                                                                  : "STOPPED";
-        uint16_t actCol = (s.animState == ANIMCOM_STATE_RUN_AUTO) ? Theme::RUN
-                                                                  : Theme::IDLE;
-        Tft::field(0, X0, Y0, 2, actCol, 9, "%s", act);
-
-        Tft::field(1, X0, Y0 + ROW_BIG, 1, Theme::LABEL, 21, "%s  %u%%  step %u/%u",
-                   AnimationEngine::programName(), s.animIntensity,
-                   s.animSteps ? s.animStep + 1 : 0, s.animSteps);
-
-        Tft::rule(Y0 + ROW_BIG + 12);
-
-        // One line per high-power motor: mode, where it is, where it is going.
-        uint8_t row = 3;
-        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-            const MotorSnap& ms = s.motor[m];
-            int16_t y = rowY(row++);
-            if (ms.backend == BACKEND_NONE) {
-                Tft::field(2 + m * 4, X0, y, 1, Theme::LABEL, 20, "M%u  not fitted", m + 1);
-                Tft::field(3 + m * 4, X0, y, 1, Theme::BG, 0, "");
-                continue;
-            }
-            Tft::field(2 + m * 4, X0, y, 1, motorColour(ms), 10, "M%u %-4s",
-                       m + 1, kModeShort[ms.mode < 5 ? ms.mode : 4]);
-            Tft::field(3 + m * 4, X0 + 60, y, 1, Theme::DATA, 11, "%6.1f", ms.posDeg);
-            // Endstop dot: lit only when the switch is actually made.
-            Tft::dot(4 + m * 4, Tft::W - 10, y + 3,
-                     s.endstopTripped[m] ? Theme::CAUTION : Theme::RULE);
-            row++;   // spacer row keeps the two motors visually separate
-        }
-
-        Tft::rule(rowY(row) - 3);
-        row++;
-
-        Tft::field(10, X0, rowY(row), 1, Theme::LABEL, 21, "S3 %5.0f   S4 %5.0f",
-                   s.servoTarget[0], s.servoTarget[1]);
-        row++;
-
-        Tft::field(11, X0, rowY(row), 1,
-                   s.linkOnline ? Theme::RUN : Theme::CAUTION, 21,
-                   "MASTER %s", s.linkOnline ? "online" : "silent");
-        row++;
-
-        uint32_t f = s.faultsActive;
-        Tft::field(12, X0, rowY(row), 1, f ? Theme::FAULT : Theme::LABEL, 21,
-                   f ? "FAULTS ACTIVE" : "no faults");
+        (void)s;
+        Tft::field(0, 12, 40, 2, Theme::DATA, 10, "Quad");
+        Tft::field(1, 12, 60, 2, Theme::DATA, 10, "Motor");
+        Tft::field(2, 12, 80, 2, Theme::DATA, 10, "Control");
+        Tft::field(3, 12, 110, 1, Theme::LABEL, 20, "booting...");
+        Tft::field(4, 12, 130, 1, Theme::LABEL, 20, "v2.0.0");
     }
 };
 
 // =============================================================================
-//  Motors - the numbers behind the home screen's summary
+//  Status - all four channels at a glance. The default screen.
 // =============================================================================
-class MotorScreen : public Screen {
+class StatusScreen : public Screen {
 public:
-    const char* name() const override { return "MOTOR"; }
-    void enter() override { _sel = 0; }
-
-    bool onEvent(KnobEvent e) override {
-        // Turning swaps which motor is detailed only while there are two to
-        // show; otherwise the turn belongs to the screen ring.
-        if (Board::NUM_MOTORS < 2) return false;
-        if (e == KnobEvent::CLICK) { _sel = (uint8_t)((_sel + 1) % Board::NUM_MOTORS); return true; }
-        return false;
-    }
-
-    void draw(const Snapshot& s) override {
-        const MotorSnap& m = s.motor[_sel];
-        Tft::field(0, X0, Y0, 2, Theme::DATA, 9, "M%u", _sel + 1);
-        Tft::field(1, X0 + 40, Y0 + 4, 1, Theme::LABEL, 14,
-                   m.backend == BACKEND_ROBOCLAW ? "roboclaw"
-                 : m.backend == BACKEND_BTS7960  ? "bts7960" : "not fitted");
-
-        uint8_t row = 2;
-        Tft::field(2, X0, rowY(row++), 1, motorColour(m), 21, "mode   %s",
-                   kModeShort[m.mode < 5 ? m.mode : 4]);
-        Tft::field(3, X0, rowY(row++), 1, Theme::DATA, 21, "pos    %8.2f", m.posDeg);
-        Tft::field(4, X0, rowY(row++), 1, Theme::DATA, 21, "target %8.2f", m.target);
-        Tft::field(5, X0, rowY(row++), 1, Theme::DATA, 21, "vel    %8.2f", m.velDps);
-        Tft::field(6, X0, rowY(row++), 1, Theme::DATA, 21, "enc  %10ld", (long)m.encCounts);
-        if (m.backend == BACKEND_BTS7960) {
-            Tft::field(7, X0, rowY(row++), 1, Theme::DATA, 21, "duty   %7.1f%%", m.outDutyPct);
-        } else {
-            Tft::field(7, X0, rowY(row++), 1, Theme::DATA, 21, "cmd  %8ld qpps", (long)m.cmdQpps);
-        }
-
-        Tft::rule(rowY(row) - 3);
-        row++;
-
-        static const char* kHomePhase[] = {"idle", "release", "seek", "settle",
-                                           "offset", "done", "FAILED"};
-        uint16_t hc = s.homed[_sel] ? Theme::RUN
-                    : (s.homePhase[_sel] == 6) ? Theme::FAULT : Theme::LABEL;
-        Tft::field(8, X0, rowY(row++), 1, hc, 21, "home   %s%s",
-                   s.homeEligible[_sel] ? kHomePhase[s.homePhase[_sel] < 7 ? s.homePhase[_sel] : 0]
-                                        : "not cfg",
-                   s.homed[_sel] ? " ok" : "");
-        Tft::field(9, X0, rowY(row++), 1,
-                   s.endstopTripped[_sel] ? Theme::CAUTION : Theme::LABEL, 21,
-                   "endstop %s", s.endstopTripped[_sel] ? "MADE" : "open");
-
-        Tft::field(10, X0, rowY(row + 1), 1, Theme::LABEL, 21, "click: other motor");
-    }
-
-private:
-    uint8_t _sel = 0;
-};
-
-// =============================================================================
-//  Manual - the operator drives a channel directly
-//
-//  Two interaction levels, matching the shared grammar: click to capture the
-//  knob and step through channels, click again to arm one, then the knob
-//  adjusts it. Long press always steps back out, and leaving the screen
-//  always releases the motors.
-// =============================================================================
-class ManualScreen : public Screen {
-public:
-    const char* name() const override { return "MANUAL"; }
-
-    void enter() override { _active = false; _armed = false; _sel = 0; }
-
-    void leave() override {
-        // Never leave a channel driving because the operator turned away.
-        JogBus::clearAll();
-        StateMachine::requestManual(false);
-        _active = false;
-        _armed = false;
-    }
-
-    bool onEvent(KnobEvent e) override {
-        const uint8_t nItems = Board::NUM_MOTORS + Board::NUM_SERVOS;
-
-        if (e == KnobEvent::LONG_PRESS) {
-            if (_armed)      { disarm(); return true; }
-            if (_active)     { _active = false;
-                               StateMachine::requestManual(false);
-                               Tft::invalidate(); return true; }
-            return false;                     // fall through to the screen ring
-        }
-
-        if (e == KnobEvent::CLICK) {
-            if (!_active) {
-                // Entering manual asks the state machine for control; it can
-                // refuse (during BOOT, HOME or FAULT) and we must respect that.
-                if (!StateMachine::requestManual(true)) return true;
-                _active = true;
-                Tft::invalidate();
-            } else if (!_armed) {
-                arm();
-            } else {
-                disarm();
-            }
-            return true;
-        }
-
-        if (!_active) return false;           // ring still owns the knob
-
-        int8_t dir = (e == KnobEvent::TURN_CW) ? 1 : -1;
-        if (!_armed) {
-            _sel = (uint8_t)((_sel + nItems + dir) % nItems);
-        } else {
-            adjust(dir);
-        }
-        return true;
-    }
-
-    void draw(const Snapshot& s) override {
-        Tft::field(0, X0, Y0, 1, _active ? Theme::MANUAL : Theme::LABEL, 21,
-                   _active ? (_armed ? "ARMED - knob drives" : "select a channel")
-                           : "click to take control");
-        Tft::rule(Y0 + 12);
-
-        uint8_t row = 2;
-        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-            bool cursor = _active && !_armed && _sel == m;
-            bool armed  = _armed && _sel == m;
-            uint16_t col = armed ? Theme::MANUAL : (cursor ? Theme::DATA : Theme::LABEL);
-            const MotorSettings& cfg = Settings::d.motor[m];
-            Tft::field(1 + m, X0, rowY(row++), 1, col, 21, "%c M%u %-4s %8.1f",
-                       cursor || armed ? '>' : ' ', m + 1,
-                       kJogNames[cfg.jogMode < 3 ? cfg.jogMode : 1],
-                       _armed && _sel == m ? _value[m] : s.motor[m].posDeg);
-        }
-        for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
-            uint8_t item = Board::NUM_MOTORS + v;
-            bool cursor = _active && !_armed && _sel == item;
-            bool armed  = _armed && _sel == item;
-            uint16_t col = armed ? Theme::MANUAL : (cursor ? Theme::DATA : Theme::LABEL);
-            Tft::field(3 + v, X0, rowY(row++), 1, col, 21, "%c S%u  deg  %8.1f",
-                       cursor || armed ? '>' : ' ', v + 3,
-                       armed ? _servoValue[v] : s.servoTarget[v]);
-        }
-
-        Tft::rule(rowY(row) - 3);
-        row++;
-        Tft::field(5, X0, rowY(row++), 1, Theme::LABEL, 21,
-                   _armed ? "click: release" : "click: arm");
-        Tft::field(6, X0, rowY(row++), 1, Theme::LABEL, 21, "hold: back");
-    }
-
-private:
-    void arm() {
-        _armed = true;
-        if (_sel < Board::NUM_MOTORS) {
-            _value[_sel] = 0.0f;              // always start from standstill
-            applyMotor();
-        } else {
-            uint8_t v = _sel - Board::NUM_MOTORS;
-            _servoValue[v] = Settings::d.servo[v].startupDeg;
-            JogBus::setServo(v, true, _servoValue[v]);
-        }
-        Tft::invalidate();
-    }
-
-    void disarm() {
-        if (_sel < Board::NUM_MOTORS) JogBus::set(_sel, JogKind::NONE, 0.0f);
-        else                          JogBus::setServo(_sel - Board::NUM_MOTORS, false, 0.0f);
-        _armed = false;
-        Tft::invalidate();
-    }
-
-    void adjust(int8_t dir) {
-        if (_sel < Board::NUM_MOTORS) {
-            const MotorSettings& cfg = Settings::d.motor[_sel];
-            float step = (cfg.jogMode == (uint8_t)JogMode::DUTY) ? 2.0f
-                       : (cfg.jogMode == (uint8_t)JogMode::POSITION) ? 5.0f
-                       : 5.0f;
-            _value[_sel] += step * dir;
-            applyMotor();
-        } else {
-            uint8_t v = _sel - Board::NUM_MOTORS;
-            const ServoSettings& sv = Settings::d.servo[v];
-            _servoValue[v] = constrain(_servoValue[v] + 5.0f * dir, sv.minDeg, sv.maxDeg);
-            JogBus::setServo(v, true, _servoValue[v]);
-        }
-    }
-
-    void applyMotor() {
-        const MotorSettings& cfg = Settings::d.motor[_sel];
-        switch ((JogMode)cfg.jogMode) {
-            case JogMode::DUTY:
-                _value[_sel] = constrain(_value[_sel], -100.0f, 100.0f);
-                JogBus::set(_sel, JogKind::DUTY, _value[_sel]);
-                break;
-            case JogMode::POSITION:
-                _value[_sel] = constrain(_value[_sel], cfg.travelMinDeg, cfg.travelMaxDeg);
-                JogBus::set(_sel, JogKind::POSITION, _value[_sel]);
-                break;
-            default:
-                _value[_sel] = constrain(_value[_sel], -cfg.maxVelDps, cfg.maxVelDps);
-                JogBus::set(_sel, JogKind::VELOCITY, _value[_sel]);
-                break;
-        }
-    }
-
-    bool  _active = false;    // screen owns the knob
-    bool  _armed = false;     // a channel is being driven
-    uint8_t _sel = 0;
-    float _value[Board::NUM_MOTORS] = {0.0f, 0.0f};
-    float _servoValue[Board::NUM_SERVOS] = {90.0f, 90.0f};
-};
-
-// =============================================================================
-//  Config - the settings an operator changes in the field
-//
-//  Deliberately a small subset. Everything is editable on the console, and a
-//  knob is a poor tool for entering floats; these are the values that get
-//  changed at a float rather than at a bench.
-// =============================================================================
-class ConfigScreen : public Screen {
-public:
-    const char* name() const override { return "CONFIG"; }
-    void enter() override { _active = false; _sel = 0; _dirty = false; }
+    const char* name() const override { return "Status"; }
+    void enter() override { _active = false; _sel = 0; }
 
     bool onEvent(KnobEvent e) override {
         if (e == KnobEvent::LONG_PRESS) {
             if (!_active) return false;
-            _active = false;
-            Tft::invalidate();
-            return true;
+            _active = false; Tft::invalidate(); return true;
         }
         if (e == KnobEvent::CLICK) {
             if (!_active) { _active = true; Tft::invalidate(); return true; }
-            act();
+            _openChannel = _sel;          // Ui picks this up and switches
+            _active = false;
+            return true;
+        }
+        if (!_active) return false;
+        _sel = (uint8_t)((_sel + 4 + (e == KnobEvent::TURN_CW ? 1 : -1)) % 4);
+        return true;
+    }
+
+    // -1 when nothing was requested; consumed by Ui.
+    int8_t takeChannelRequest() { int8_t c = _openChannel; _openChannel = -1; return c; }
+
+    void draw(const Snapshot& s) override {
+        const char* act = (s.animState == ANIMCOM_STATE_RUN_AUTO) ? "RUNNING"
+                        : (s.animState == ANIMCOM_STATE_MANUAL)   ? "MASTER"
+                                                                  : "STOPPED";
+        Tft::field(0, X0, rowY(0), 2,
+                   (s.animState == ANIMCOM_STATE_RUN_AUTO) ? Theme::RUN : Theme::IDLE,
+                   9, "%s", act);
+        Tft::field(1, X0, rowY(2), 1, Theme::LABEL, 21, "%-8s step %u/%u",
+                   AnimationEngine::programName(),
+                   s.animSteps ? s.animStep + 1 : 0, s.animSteps);
+        Tft::field(2, X0, rowY(3), 1, Theme::LABEL, 21, "intensity     %3u%%",
+                   s.animIntensity);
+
+        Tft::rule(rowY(4) + 2);
+
+        for (uint8_t ch = 0; ch < 4; ch++) {
+            drawChannelRow((uint8_t)(3 + ch), (uint8_t)(5 + ch), ch, s,
+                           _active && _sel == ch);
+        }
+
+        Tft::rule(rowY(9) + 2);
+
+        Tft::field(7, X0, rowY(10), 1,
+                   s.linkOnline ? Theme::RUN : Theme::CAUTION, 21,
+                   "master     %-8s", s.linkOnline ? "online" : "silent");
+        Tft::field(8, X0, rowY(11), 1,
+                   s.faultsActive ? Theme::FAULT : Theme::LABEL, 21,
+                   "faults     %-8s", s.faultsActive ? "ACTIVE" : "none");
+        Tft::field(9, X0, rowY(12), 1, Theme::LABEL, 21,
+                   _active ? "click: open channel" : "click: select");
+    }
+
+private:
+    bool    _active = false;
+    uint8_t _sel = 0;
+    int8_t  _openChannel = -1;
+};
+
+// =============================================================================
+//  Channel - one channel in detail; click steps to the next
+// =============================================================================
+class ChannelScreen : public Screen {
+public:
+    const char* name() const override { return _title; }
+    void enter() override { refreshTitle(); }
+    void select(uint8_t ch) { _ch = (uint8_t)(ch % 4); refreshTitle(); }
+
+    bool onEvent(KnobEvent e) override {
+        if (e != KnobEvent::CLICK) return false;
+        _ch = (uint8_t)((_ch + 1) % 4);
+        refreshTitle();
+        Tft::invalidate();
+        return true;
+    }
+
+    void draw(const Snapshot& s) override {
+        if (_ch >= Board::NUM_MOTORS) { drawServo(s); return; }
+
+        const MotorSnap& m = s.motor[_ch];
+        const MotorSettings& cfg = Settings::d.motor[_ch];
+        static const char* kEnc[] = {"none", "quad", "as5600"};
+
+        Tft::field(0, X0, rowY(0), 1, Theme::LABEL, 21, "%s + %s",
+                   m.backend == BACKEND_ROBOCLAW ? "roboclaw"
+                 : m.backend == BACKEND_BTS7960  ? "bts7960" : "not fitted",
+                   kEnc[cfg.encoderType < 3 ? cfg.encoderType : 0]);
+        Tft::rule(rowY(1) + 2);
+
+        ChannelState c = channelState(s, _ch);
+        Tft::field(1, X0, rowY(2), 1, c.colour,  21, "status    %s", c.token);
+        Tft::field(2, X0, rowY(3), 1, Theme::DATA, 21, "position %10.2f", m.posDeg);
+        Tft::field(3, X0, rowY(4), 1, Theme::DATA, 21, "target   %10.2f", m.target);
+        Tft::field(4, X0, rowY(5), 1, Theme::DATA, 21, "speed    %10.2f", m.velDps);
+        Tft::field(5, X0, rowY(6), 1, Theme::DATA, 21, "encoder  %10ld", (long)m.encCounts);
+        if (m.backend == BACKEND_BTS7960) {
+            Tft::field(6, X0, rowY(7), 1, Theme::DATA, 21, "duty     %9.1f%%", m.outDutyPct);
+        } else {
+            Tft::field(6, X0, rowY(7), 1, Theme::DATA, 21, "command  %10ld", (long)m.cmdQpps);
+        }
+
+        Tft::rule(rowY(8) + 2);
+        static const char* kPhase[] = {"idle", "release", "seek", "settle",
+                                       "offset", "done", "FAILED"};
+        Tft::field(7, X0, rowY(9), 1,
+                   s.homed[_ch] ? Theme::RUN : Theme::LABEL, 21, "home     %s%s",
+                   s.homeEligible[_ch] ? kPhase[s.homePhase[_ch] < 7 ? s.homePhase[_ch] : 0]
+                                       : "not cfg",
+                   s.homed[_ch] ? " ok" : "");
+        Tft::field(8, X0, rowY(10), 1,
+                   s.endstopTripped[_ch] ? Theme::CAUTION : Theme::LABEL, 21,
+                   "endstop  %s", s.endstopTripped[_ch] ? "MADE" : "open");
+        Tft::field(9, X0, rowY(12), 1, Theme::LABEL, 21, "click: next channel");
+    }
+
+private:
+    void drawServo(const Snapshot& s) {
+        uint8_t v = _ch - Board::NUM_MOTORS;
+        const ServoSettings& sv = Settings::d.servo[v];
+        bool fitted = s.servoFitted[v];
+
+        Tft::field(0, X0, rowY(0), 1, Theme::LABEL, 21, "%s",
+                   fitted ? "rc servo" : "not fitted");
+        Tft::rule(rowY(1) + 2);
+        if (fitted) {
+            Tft::field(1, X0, rowY(2), 1, Theme::RUN,  21, "status    POS");
+            Tft::field(2, X0, rowY(3), 1, Theme::DATA, 21, "target   %10.1f", s.servoTarget[v]);
+            Tft::field(3, X0, rowY(4), 1, Theme::DATA, 21, "actual   %10.1f", s.servoActual[v]);
+            Tft::field(4, X0, rowY(5), 1, Theme::LABEL, 21, "limits %5.0f -%5.0f",
+                       sv.minDeg, sv.maxDeg);
+            Tft::field(5, X0, rowY(6), 1, Theme::LABEL, 21, "slew     %8.0f/s", sv.slewDpsMax);
+        } else {
+            Tft::field(1, X0, rowY(2), 1, Theme::LABEL, 21, "status    NONE");
+            Tft::field(2, X0, rowY(3), 1, Theme::LABEL, 21, "set s%u.type servo", v + 3);
+            for (uint8_t i = 3; i <= 5; i++) Tft::field(i, X0, rowY(i + 1), 1, Theme::BG, 21, "");
+        }
+        for (uint8_t i = 6; i <= 8; i++) Tft::field(i, X0, rowY(i + 1), 1, Theme::BG, 21, "");
+        Tft::field(9, X0, rowY(12), 1, Theme::LABEL, 21, "click: next channel");
+    }
+
+    void refreshTitle() { snprintf(_title, sizeof(_title), "Chan %s", channelName(_ch)); }
+
+    uint8_t _ch = 0;
+    char    _title[12] = "Chan M1";
+};
+
+// =============================================================================
+//  Homing - progress, and start or halt it
+// =============================================================================
+class HomingScreen : public Screen {
+public:
+    const char* name() const override { return "Homing"; }
+
+    bool onEvent(KnobEvent e) override {
+        if (e != KnobEvent::CLICK) return false;
+        Snapshot s = SharedState::read();
+        if (s.homingRunning) StateMachine::requestHomeHalt();
+        else                 StateMachine::requestHome();
+        Tft::invalidate();
+        return true;
+    }
+
+    void draw(const Snapshot& s) override {
+        static const char* kPhase[] = {"idle", "release", "seek", "settle",
+                                       "offset", "done", "FAILED"};
+        uint8_t row = 0;
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+            uint8_t ph = s.homePhase[m] < 7 ? s.homePhase[m] : 0;
+            uint16_t col = (ph == 6) ? Theme::FAULT
+                         : s.homed[m] ? Theme::RUN
+                         : (ph >= 1 && ph <= 4) ? Theme::CAUTION : Theme::LABEL;
+            Tft::field((uint8_t)(m * 4 + 0), X0, rowY(row++), 1, col, 21,
+                       "M%u  %-8s%s", m + 1,
+                       s.homeEligible[m] ? kPhase[ph] : "not cfg",
+                       s.homed[m] ? " homed" : "");
+            Tft::field((uint8_t)(m * 4 + 1), X0, rowY(row++), 1, Theme::DATA, 21,
+                       "    pos  %10.1f", s.motor[m].posDeg);
+            Tft::field((uint8_t)(m * 4 + 2), X0, rowY(row++), 1,
+                       s.endstopTripped[m] ? Theme::CAUTION : Theme::LABEL, 21,
+                       "    switch  %-7s", s.endstopTripped[m] ? "MADE" : "open");
+            row++;
+        }
+
+        Tft::rule(rowY(row) + 2);
+        row++;
+        Tft::field(10, X0, rowY(row), 1,
+                   s.homingRunning ? Theme::CAUTION : Theme::LABEL, 21,
+                   s.homingRunning ? "click: HALT homing" : "click: start homing");
+    }
+};
+
+// =============================================================================
+//  Manual - the operator drives a channel
+// =============================================================================
+class ManualScreen : public Screen {
+public:
+    const char* name() const override { return "Manual"; }
+    void enter() override { _active = false; _armed = false; _sel = 0; }
+
+    void leave() override {
+        JogBus::clearAll();
+        StateMachine::requestManual(false);
+        _active = _armed = false;
+    }
+
+    bool onEvent(KnobEvent e) override {
+        if (e == KnobEvent::LONG_PRESS) {
+            if (_armed)  { disarm(); return true; }
+            if (_active) { _active = false;
+                           StateMachine::requestManual(false);
+                           Tft::invalidate(); return true; }
+            return false;
+        }
+        if (e == KnobEvent::CLICK) {
+            if (!_active) {
+                if (!StateMachine::requestManual(true)) { _refused = true; return true; }
+                _refused = false;
+                _active = true;
+                Tft::invalidate();
+            } else if (!_armed) arm();
+            else                disarm();
             return true;
         }
         if (!_active) return false;
         int8_t dir = (e == KnobEvent::TURN_CW) ? 1 : -1;
-        _sel = (uint8_t)((_sel + kItems + dir) % kItems);
+        if (!_armed) _sel = (uint8_t)((_sel + 4 + dir) % 4);
+        else         adjust(dir);
         return true;
     }
 
     void draw(const Snapshot& s) override {
-        (void)s;
-        Tft::field(0, X0, Y0, 1, _active ? Theme::DATA : Theme::LABEL, 21,
-                   _active ? "click to change" : "click to edit");
-        Tft::rule(Y0 + 12);
+        Tft::field(0, X0, rowY(0), 1,
+                   _refused ? Theme::FAULT : (_active ? Theme::MANUAL : Theme::LABEL), 21,
+                   _refused ? "refused in this state"
+                            : (_active ? (_armed ? "ARMED - knob drives" : "pick a channel")
+                                       : "click to take control"));
+        Tft::rule(rowY(1) + 2);
 
-        static const char* kAutorun[] = {"off", "on"};
-        static const char* kHitPolicy[] = {"rehome", "fault", "warn"};
+        for (uint8_t ch = 0; ch < 4; ch++) {
+            bool cursor = _active && !_armed && _sel == ch;
+            bool armed  = _armed && _sel == ch;
+            if (armed) {
+                Tft::field((uint8_t)(1 + ch), X0, rowY((uint8_t)(2 + ch)), 1,
+                           Theme::MANUAL, 21, ">%-2s %-4s%10.1f",
+                           channelName(ch), jogLabel(ch), value(ch));
+            } else {
+                drawChannelRow((uint8_t)(1 + ch), (uint8_t)(2 + ch), ch, s, cursor);
+            }
+        }
 
-        uint8_t row = 2;
-        drawItem(1, row++, 0, "station", "%u", Settings::d.stationId);
-        drawItem(2, row++, 1, "autorun", "%s", kAutorun[Settings::d.autoRun ? 1 : 0]);
-        drawItem(3, row++, 2, "endstop hit", "%s",
-                 kHitPolicy[Settings::d.endstopHitPolicy < 3 ? Settings::d.endstopHitPolicy : 0]);
-        drawItem(4, row++, 3, "re-home now", "%s", "press");
-        drawItem(5, row++, 4, "save", "%s", _dirty ? "NEEDED" : "saved");
-
-        Tft::rule(rowY(row) - 3);
-        row++;
-        Tft::field(6, X0, rowY(row), 1, Theme::LABEL, 21, "hold: back");
+        Tft::rule(rowY(6) + 2);
+        Tft::field(5, X0, rowY(7), 1, Theme::LABEL, 21, "armed   %s",
+                   _armed ? channelName(_sel) : "-");
+        Tft::field(6, X0, rowY(8), 1, Theme::LABEL, 21, "step    %s", stepLabel(_sel));
+        Tft::field(7, X0, rowY(10), 1, Theme::LABEL, 21,
+                   _armed ? "click: release" : "click: arm");
+        Tft::field(8, X0, rowY(11), 1, Theme::LABEL, 21, "hold:  exit manual");
     }
 
 private:
-    static constexpr uint8_t kItems = 5;
-
-    void drawItem(uint8_t slot, uint8_t row, uint8_t idx, const char* label,
-                  const char* fmt, ...) {
-        char val[14];
-        va_list ap;
-        va_start(ap, fmt);
-        vsnprintf(val, sizeof(val), fmt, ap);
-        va_end(ap);
-        bool cursor = _active && _sel == idx;
-        uint16_t col = cursor ? Theme::DATA : Theme::LABEL;
-        if (idx == 4 && _dirty) col = cursor ? Theme::CAUTION : Theme::CAUTION;
-        Tft::field(slot, X0, rowY(row), 1, col, 21, "%c%-12s%s",
-                   cursor ? '>' : ' ', label, val);
+    const char* jogLabel(uint8_t ch) {
+        if (ch >= Board::NUM_MOTORS) return "deg";
+        static const char* n[] = {"duty", "vel", "pos"};
+        uint8_t j = Settings::d.motor[ch].jogMode;
+        return n[j < 3 ? j : 1];
+    }
+    const char* stepLabel(uint8_t ch) {
+        if (ch >= Board::NUM_MOTORS) return "5 deg";
+        switch ((JogMode)Settings::d.motor[ch].jogMode) {
+            case JogMode::DUTY: return "2 %";
+            case JogMode::POSITION: return "5 deg";
+            default: return "5 deg/s";
+        }
+    }
+    float value(uint8_t ch) {
+        return (ch < Board::NUM_MOTORS) ? _val[ch] : _servoVal[ch - Board::NUM_MOTORS];
     }
 
-    void act() {
-        switch (_sel) {
-            case 0:
-                Settings::d.stationId = (uint8_t)(Settings::d.stationId % 254 + 1);
-                _dirty = true;
-                break;
-            case 1:
-                Settings::d.autoRun = Settings::d.autoRun ? 0 : 1;
-                _dirty = true;
-                break;
-            case 2:
-                Settings::d.endstopHitPolicy =
-                    (uint8_t)((Settings::d.endstopHitPolicy + 1) % 3);
-                _dirty = true;
-                break;
-            case 3:
-                StateMachine::requestHome();
-                break;
-            case 4:
-                Settings::save();
-                _dirty = false;
-                break;
-            default: break;
+    void arm() {
+        _armed = true;
+        if (_sel < Board::NUM_MOTORS) { _val[_sel] = 0.0f; applyMotor(); }
+        else {
+            uint8_t v = _sel - Board::NUM_MOTORS;
+            _servoVal[v] = Settings::d.servo[v].startupDeg;
+            JogBus::setServo(v, true, _servoVal[v]);
         }
         Tft::invalidate();
     }
+    void disarm() {
+        if (_sel < Board::NUM_MOTORS) JogBus::set(_sel, JogKind::NONE, 0.0f);
+        else JogBus::setServo(_sel - Board::NUM_MOTORS, false, 0.0f);
+        _armed = false;
+        Tft::invalidate();
+    }
+    void adjust(int8_t dir) {
+        if (_sel < Board::NUM_MOTORS) {
+            const MotorSettings& cfg = Settings::d.motor[_sel];
+            float step = (cfg.jogMode == (uint8_t)JogMode::DUTY) ? 2.0f : 5.0f;
+            _val[_sel] += step * dir;
+            applyMotor();
+        } else {
+            uint8_t v = _sel - Board::NUM_MOTORS;
+            const ServoSettings& sv = Settings::d.servo[v];
+            _servoVal[v] = constrain(_servoVal[v] + 5.0f * dir, sv.minDeg, sv.maxDeg);
+            JogBus::setServo(v, true, _servoVal[v]);
+        }
+    }
+    void applyMotor() {
+        const MotorSettings& cfg = Settings::d.motor[_sel];
+        switch ((JogMode)cfg.jogMode) {
+            case JogMode::DUTY:
+                _val[_sel] = constrain(_val[_sel], -100.0f, 100.0f);
+                JogBus::set(_sel, JogKind::DUTY, _val[_sel]); break;
+            case JogMode::POSITION:
+                _val[_sel] = constrain(_val[_sel], cfg.travelMinDeg, cfg.travelMaxDeg);
+                JogBus::set(_sel, JogKind::POSITION, _val[_sel]); break;
+            default:
+                _val[_sel] = constrain(_val[_sel], -cfg.maxVelDps, cfg.maxVelDps);
+                JogBus::set(_sel, JogKind::VELOCITY, _val[_sel]); break;
+        }
+    }
 
-    bool    _active = false;
-    bool    _dirty = false;
+    bool    _active = false, _armed = false, _refused = false;
     uint8_t _sel = 0;
+    float   _val[Board::NUM_MOTORS] = {0.0f, 0.0f};
+    float   _servoVal[Board::NUM_SERVOS] = {90.0f, 90.0f};
 };
 
 // =============================================================================
-//  Faults - named causes, never a hex code
+//  Faults - named causes, acknowledge
 // =============================================================================
 class FaultScreen : public Screen {
 public:
-    const char* name() const override { return "FAULT"; }
+    const char* name() const override { return "Faults"; }
 
     bool onEvent(KnobEvent e) override {
         if (e != KnobEvent::CLICK) return false;
-        _ackResult = StateMachine::requestFaultAck() ? 1 : 2;
-        _ackShownMs = millis();
+        _ack = StateMachine::requestFaultAck() ? 1 : 2;
+        _ackMs = millis();
         Tft::invalidate();
         return true;
     }
 
     void draw(const Snapshot& s) override {
-        uint32_t active = s.faultsActive;
-        uint32_t latched = s.faultsLatched;
-
-        if (!active && !latched) {
-            Tft::field(0, X0, Y0, 1, Theme::RUN, 21, "no faults");
-            for (uint8_t i = 1; i <= 8; i++) Tft::field(i, X0, rowY(i + 1), 1, Theme::BG, 21, "");
-            return;
+        uint8_t row = 0, slot = 0;
+        if (!s.faultsActive && !s.faultsLatched) {
+            Tft::field(slot++, X0, rowY(row++), 1, Theme::RUN, 21, "no faults");
+        } else {
+            for (uint8_t b = 0; b < FAULT_COUNT && slot < 7; b++) {
+                uint32_t mask = 1u << b;
+                bool act = (s.faultsActive & mask) != 0;
+                if (!act && !(s.faultsLatched & mask)) continue;
+                Tft::field(slot++, X0, rowY(row++), 1,
+                           act ? Theme::FAULT : Theme::CAUTION, 21,
+                           "%c%s", act ? '!' : ' ', Faults::name((FaultBit)b));
+            }
         }
+        while (slot < 7) Tft::field(slot++, X0, rowY(row++), 1, Theme::BG, 21, "");
 
-        Tft::field(0, X0, Y0, 1, Theme::LABEL, 21, "ACTIVE / latched");
-        uint8_t row = 2;
-        uint8_t slot = 1;
-        for (uint8_t b = 0; b < FAULT_COUNT && slot <= 8; b++) {
-            uint32_t mask = 1u << b;
-            if (!(active & mask) && !(latched & mask)) continue;
-            bool isActive = (active & mask) != 0;
-            Tft::field(slot++, X0, rowY(row++), 1,
-                       isActive ? Theme::FAULT : Theme::CAUTION, 21,
-                       "%c%s", isActive ? '!' : ' ', Faults::name((FaultBit)b));
-        }
-        while (slot <= 8) Tft::field(slot++, X0, rowY(row++), 1, Theme::BG, 21, "");
+        Tft::rule(rowY(8) + 2);
+        Tft::field(7, X0, rowY(9), 1, Theme::LABEL, 21, "motors  %s",
+                   s.state == SysState::FAULT ? "coasting" : "normal");
+        Tft::field(8, X0, rowY(10), 1, Theme::LABEL, 21, "E-stop  %s",
+                   s.estopHalted ? "asserted" : "released");
 
-        Tft::rule(rowY(row) - 3);
-        row++;
         const char* hint = "click: acknowledge";
         uint16_t col = Theme::LABEL;
-        if (_ackResult && millis() - _ackShownMs < 2500) {
-            hint = (_ackResult == 1) ? "acknowledged" : "cause still active";
-            col  = (_ackResult == 1) ? Theme::RUN : Theme::FAULT;
+        if (_ack && millis() - _ackMs < 2500) {
+            hint = (_ack == 1) ? "acknowledged" : "cause still active";
+            col  = (_ack == 1) ? Theme::RUN : Theme::FAULT;
         } else {
-            _ackResult = 0;
+            _ack = 0;
         }
-        Tft::field(9, X0, rowY(row), 1, col, 21, "%s", hint);
+        Tft::field(9, X0, rowY(12), 1, col, 21, "%s", hint);
     }
 
 private:
-    uint8_t  _ackResult = 0;      // 0 none, 1 ok, 2 refused
-    uint32_t _ackShownMs = 0;
+    uint8_t  _ack = 0;
+    uint32_t _ackMs = 0;
+};
+
+// =============================================================================
+//  Link - AnimCom health and station identity
+// =============================================================================
+class LinkScreen : public Screen {
+public:
+    const char* name() const override { return "Link"; }
+
+    void draw(const Snapshot& s) override {
+        Tft::field(0, X0, rowY(0), 1,
+                   s.linkOnline ? Theme::RUN : Theme::CAUTION, 21,
+                   "master     %-8s", s.linkOnline ? "online" : "silent");
+        Tft::rule(rowY(1) + 2);
+        Tft::field(1, X0, rowY(2), 1, Theme::DATA, 21, "rx frames %9lu",
+                   (unsigned long)s.animRxFrames);
+        Tft::field(2, X0, rowY(3), 1,
+                   s.animCrcErrors ? Theme::CAUTION : Theme::DATA, 21,
+                   "crc errs  %9lu", (unsigned long)s.animCrcErrors);
+        Tft::field(3, X0, rowY(4), 1, Theme::DATA, 21, "seq gaps  %9lu",
+                   (unsigned long)s.animSeqGaps);
+        Tft::rule(rowY(5) + 2);
+        Tft::field(4, X0, rowY(6), 1, Theme::DATA, 21, "station   %9u",
+                   Settings::d.stationId);
+        Tft::field(5, X0, rowY(7), 1, Theme::DATA, 21, "program %11s",
+                   AnimationEngine::programName());
+        Tft::field(6, X0, rowY(8), 1, Theme::DATA, 21, "autorun %11s",
+                   Settings::d.autoRun ? "on" : "off");
+        Tft::rule(rowY(9) + 2);
+
+        // Boot-time information, kept readable long after boot.
+        char ver[40];
+        RoboclawChannel::getVersion(ver, sizeof(ver));
+        for (char* p = ver; *p; p++) if (*p == '\n' || *p == '\r') { *p = '\0'; break; }
+        Tft::field(7, X0, rowY(10), 1,
+                   s.rcBusOnline ? Theme::RUN : Theme::CAUTION, 21,
+                   "roboclaw  %9s", s.rcBusOnline ? "online" : "offline");
+        Tft::field(8, X0, rowY(11), 1, Theme::LABEL, 21, "%s", ver[0] ? ver : "-");
+        Tft::field(9, X0, rowY(12), 1, Theme::LABEL, 21, "loop max %7luus",
+                   (unsigned long)s.loopMaxUs);
+    }
 };
 
 // =============================================================================
 
-static HomeScreen   g_home;
-static MotorScreen  g_motors;
-static ManualScreen g_manual;
-static ConfigScreen g_config;
-static FaultScreen  g_faults;
+static BootScreen    g_boot;
+static StatusScreen  g_status;
+static ChannelScreen g_channel;
+static HomingScreen  g_homing;
+static ManualScreen  g_manual;
+static FaultScreen   g_faults;
+static LinkScreen    g_link;
 
 Screen* screens_get(uint8_t id) {
     switch (id) {
-        case SCREEN_HOME:   return &g_home;
-        case SCREEN_MOTORS: return &g_motors;
-        case SCREEN_MANUAL: return &g_manual;
-        case SCREEN_CONFIG: return &g_config;
-        case SCREEN_FAULTS: return &g_faults;
-        default:            return &g_home;
+        case SCREEN_STATUS:  return &g_status;
+        case SCREEN_CHANNEL: return &g_channel;
+        case SCREEN_HOMING:  return &g_homing;
+        case SCREEN_MANUAL:  return &g_manual;
+        case SCREEN_FAULTS:  return &g_faults;
+        case SCREEN_LINK:    return &g_link;
+        case SCREEN_SETTINGS:return screens_settings();
+        default:             return &g_status;
     }
 }
+
+Screen* screens_boot() { return &g_boot; }
+
+int8_t screens_takeChannelRequest() { return g_status.takeChannelRequest(); }
+void   screens_selectChannel(uint8_t ch) { g_channel.select(ch); }

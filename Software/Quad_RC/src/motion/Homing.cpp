@@ -50,6 +50,22 @@ bool Homing::driving(uint8_t m) {
            p == HomePhase::SETTLE  || p == HomePhase::OFFSET;
 }
 
+void Homing::halt() {
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        if (!driving(m)) continue;
+        if (_motors[m]) _motors[m]->stop();
+        _phase[m] = HomePhase::IDLE;
+        _homed[m] = false;          // no reference was established
+    }
+}
+
+bool Homing::running() {
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        if (driving(m)) return true;
+    }
+    return false;
+}
+
 bool Homing::allDone() {
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         if (driving(m)) return false;

@@ -40,6 +40,7 @@ public:
     }
     static bool requestFaultAck();          // false if a critical cause is still active
     static bool requestHome();              // re-home from an operating state
+    static void requestHomeHalt() { _homeHaltReq = true; }   // operator abort
 
     // Fed from AnimBus every control tick (includes the console's bench
     // override). Silence is a state change, never a fault - see plan D4.
@@ -54,6 +55,7 @@ private:
     static volatile bool     _manualReq;
     static volatile bool     _ackReq;
     static volatile bool     _homeReq;      // operator asked to re-home
+    static volatile bool     _homeHaltReq;  // operator asked to stop homing
     static volatile bool     _linkOnline;
     static bool              _homeAll;      // next HOME entry homes all switch motors
 };

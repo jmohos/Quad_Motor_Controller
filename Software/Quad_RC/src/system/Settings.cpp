@@ -21,14 +21,17 @@ void Settings::begin() {
     }
 }
 
-// --- v5 layout, kept verbatim so existing boards migrate in place ----------
-// v6 adds encInvert to MotorSettings. Only the immediately previous version
-// is carried; anything older loads factory defaults and raises the NVM
-// warning, which is what the setup guide tells the operator to expect.
+// --- v6 layout, kept verbatim so existing boards migrate in place ----------
+// v7 adds a fitted/not-fitted type to ServoSettings. Only the immediately
+// previous version is carried; anything older loads factory defaults and
+// raises the NVM warning, which is what the setup guide says to expect.
 namespace {
-struct MotorSettingsV5 {
+struct ServoSettingsV6 {          // v6 had no 'type' field
+    float minDeg, maxDeg, startupDeg, slewDpsMax;
+};
+struct MotorSettingsV6 {
     uint8_t  motorType, encoderType, endstopType, homeOnStart;
-    uint8_t  homeDir, invert, jogMode, idleHold;
+    uint8_t  homeDir, invert, jogMode, idleHold, encInvert;
     float    homeSpeedDps, homeTimeoutS, homeDistanceLimitDeg, homeOffsetDeg;
     int32_t  countsPerRev;
     float    gearRatio;
@@ -38,17 +41,17 @@ struct MotorSettingsV5 {
     float    travelMinDeg, travelMaxDeg, traverseVelDps;
     float    accelDps2, maxVelDps;
 };
-struct SettingsDataV5 {
+struct SettingsDataV6 {
     uint32_t magic;
     uint16_t version;
     uint8_t  stationId, rcAddr;
-    MotorSettingsV5 motor[Board::NUM_MOTORS];
-    ServoSettings   servo[Board::NUM_SERVOS];
-    uint8_t  autoRun;
-    uint8_t  endstopHitPolicy;     // carved from reserved without a bump
+    MotorSettingsV6 motor[Board::NUM_MOTORS];
+    ServoSettingsV6 servo[Board::NUM_SERVOS];
+    uint8_t  autoRun, endstopHitPolicy;
     uint8_t  reserved[14];
     uint32_t crc;
 };
+
 } // namespace
 
 bool Settings::load() {
@@ -64,22 +67,23 @@ bool Settings::load() {
         return true;
     }
 
-    if (hdr.version == 5) {
-        SettingsDataV5 old;
+    if (hdr.version == 6) {
+        SettingsDataV6 old;
         EEPROM.get(0, old);
-        if (old.crc != crc32(&old, sizeof(SettingsDataV5) - sizeof(uint32_t))) return false;
+        if (old.crc != crc32(&old, sizeof(SettingsDataV6) - sizeof(uint32_t))) return false;
         defaults();
         d.stationId = old.stationId;
         d.rcAddr    = old.rcAddr;
         d.autoRun   = old.autoRun;
         d.endstopHitPolicy = old.endstopHitPolicy;
         for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-            const MotorSettingsV5& o = old.motor[m];
+            const MotorSettingsV6& o = old.motor[m];
             MotorSettings& n = d.motor[m];
             n.motorType = o.motorType;     n.encoderType = o.encoderType;
             n.endstopType = o.endstopType; n.homeOnStart = o.homeOnStart;
             n.homeDir = o.homeDir;         n.invert = o.invert;
             n.jogMode = o.jogMode;         n.idleHold = o.idleHold;
+            n.encInvert = o.encInvert;
             n.homeSpeedDps = o.homeSpeedDps;
             n.homeTimeoutS = o.homeTimeoutS;
             n.homeDistanceLimitDeg = o.homeDistanceLimitDeg;
@@ -91,10 +95,17 @@ bool Settings::load() {
             n.travelMinDeg = o.travelMinDeg;  n.travelMaxDeg = o.travelMaxDeg;
             n.traverseVelDps = o.traverseVelDps;
             n.accelDps2 = o.accelDps2;        n.maxVelDps = o.maxVelDps;
-            // encInvert keeps the defaults() value (off)
         }
-        for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) d.servo[s] = old.servo[s];
-        return true;   // 'cfg save' rewrites as v6
+        for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) {
+            const ServoSettingsV6& o = old.servo[s];
+            ServoSettings& n = d.servo[s];
+            n.minDeg = o.minDeg;   n.maxDeg = o.maxDeg;
+            n.startupDeg = o.startupDeg;  n.slewDpsMax = o.slewDpsMax;
+            // A board upgrading from v6 was driving both servos, so keep them
+            // fitted rather than silently switching outputs off.
+            n.type = (uint8_t)ServoType::SERVO;
+        }
+        return true;   // 'cfg save' rewrites as v7
     }
 
     return false;
@@ -159,6 +170,7 @@ void Settings::defaults() {
 
     for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) {
         ServoSettings& sv = d.servo[s];
+        sv.type       = (uint8_t)ServoType::SERVO;
         sv.minDeg     = 0.0f;
         sv.maxDeg     = 180.0f;
         sv.startupDeg = 90.0f;

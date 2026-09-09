@@ -11,6 +11,7 @@ uint32_t          StateMachine::_stateEnteredMs = 0;
 volatile bool     StateMachine::_manualReq  = false;
 volatile bool     StateMachine::_ackReq     = false;
 volatile bool     StateMachine::_homeReq    = false;
+volatile bool     StateMachine::_homeHaltReq = false;
 volatile bool     StateMachine::_linkOnline = false;
 bool              StateMachine::_homeAll    = false;
 
@@ -82,6 +83,10 @@ void StateMachine::update(uint32_t nowMs) {
         // Homing::update() drives the motors (called from the control loop);
         // leave when every sequencer has finished. Failures raise critical
         // faults, which the preemption check above turns into FAULT.
+        if (_homeHaltReq) {
+            _homeHaltReq = false;
+            Homing::halt();        // operator abort: no fault, axes unhomed
+        }
         if (Homing::allDone()) enter(opState(), nowMs);
         break;
 

@@ -70,6 +70,20 @@ void Tft::banner(const char* left, const char* right, uint16_t bg) {
     }
 }
 
+void Tft::titleBar(const char* text) {
+    if (!_ready) return;
+    static char last[24] = {0};
+    if (strncmp(text, last, sizeof(last)) == 0 && _slot[MAX_SLOTS - 1].used) return;
+    g_tft.fillRect(0, TITLE_Y, W, TITLE_H, Theme::BG);
+    g_tft.drawFastHLine(0, TITLE_Y + TITLE_H - 1, W, Theme::RULE);
+    g_tft.setTextColor(Theme::LABEL);
+    g_tft.setTextSize(1);
+    g_tft.setCursor(2, TITLE_Y + 2);
+    g_tft.print(text);
+    snprintf(last, sizeof(last), "%s", text);
+    _slot[MAX_SLOTS - 1].used = true;      // cleared by invalidate()
+}
+
 void Tft::rule(int16_t y) {
     if (!_ready) return;
     g_tft.drawFastHLine(0, y, W, Theme::RULE);

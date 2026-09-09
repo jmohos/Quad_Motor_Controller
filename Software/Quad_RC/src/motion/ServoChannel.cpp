@@ -4,6 +4,14 @@
 void ServoChannel::begin(uint8_t idx, uint8_t pin) {
     _idx = idx;
     const ServoSettings& sv = Settings::d.servo[_idx];
+
+    // An unfitted channel drives nothing at all - no PWM on a pin with no
+    // servo on it, and NONE rather than a meaningless angle on the display.
+    if (sv.type != (uint8_t)ServoType::SERVO) {
+        _attached = false;
+        return;
+    }
+
     _target = _actual = constrain(sv.startupDeg, sv.minDeg, sv.maxDeg);
     _servo.attach(pin);
     _servo.write((int)lroundf(_actual));

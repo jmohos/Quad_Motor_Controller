@@ -49,6 +49,8 @@ struct Snapshot {
     MotorSnap motor[Board::NUM_MOTORS];
     float    servoTarget[Board::NUM_SERVOS];
     float    servoActual[Board::NUM_SERVOS];
+    bool     servoFitted[Board::NUM_SERVOS];
+    bool     homingRunning;        // any axis mid-sequence right now
 
     uint8_t  animState;            // ANIMCOM_STATE_*
     uint8_t  animIntensity;        // percent
