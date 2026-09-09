@@ -3,6 +3,8 @@
 #include "Faults.h"
 
 SettingsData Settings::d;
+Settings::LoadResult Settings::_loadResult = Settings::LoadResult::DEFAULTED;
+uint16_t Settings::_migratedFrom = 0;
 
 static constexpr int kEepromSize = 1024;   // > sizeof(SettingsData), room to grow
 static volatile bool s_flashStalled = false;
@@ -15,20 +17,85 @@ bool Settings::consumeFlashStall() {
 
 void Settings::begin() {
     EEPROM.begin(kEepromSize);
+    _migratedFrom = 0;
     if (!load()) {
         defaults();
+        _loadResult = LoadResult::DEFAULTED;
         Faults::raise(FAULT_NVM_INVALID);
+    } else if (_migratedFrom) {
+        _loadResult = LoadResult::MIGRATED;
+    } else {
+        _loadResult = LoadResult::LOADED;
     }
 }
 
-// --- v6 layout, kept verbatim so existing boards migrate in place ----------
-// v7 adds a fitted/not-fitted type to ServoSettings. Only the immediately
-// previous version is carried; anything older loads factory defaults and
-// raises the NVM warning, which is what the setup guide says to expect.
+// --- historical layouts, kept verbatim so any older board migrates --------
+//
+//  EVERY past version is carried, not just the previous one. Boards in a
+//  fleet are reflashed at different times, so a controller can sit on a
+//  years-old layout while others move ahead; dropping a migration silently
+//  discards a bench-tuned configuration on exactly those boards. Adding a
+//  version means adding a struct here and a branch below, permanently.
+//
+//  When adding a field, append it to the END of its struct where possible -
+//  that keeps each new historical struct a pure prefix of the last and makes
+//  these migrations mechanical.
 namespace {
-struct ServoSettingsV6 {          // v6 had no 'type' field
+
+struct ServoSettingsOld {         // v4..v6 had no 'type' field
     float minDeg, maxDeg, startupDeg, slewDpsMax;
 };
+
+// v4: before homeOffsetDeg (v5) and encInvert (v6)
+struct MotorSettingsV4 {
+    uint8_t  motorType, encoderType, endstopType, homeOnStart;
+    uint8_t  homeDir, invert, jogMode, idleHold;
+    float    homeSpeedDps, homeTimeoutS, homeDistanceLimitDeg;
+    int32_t  countsPerRev;
+    float    gearRatio;
+    float    velKp, velKi, velKd;
+    uint32_t velMaxQpps;
+    float    posKp, posKi, posKd;
+    float    travelMinDeg, travelMaxDeg, traverseVelDps;
+    float    accelDps2, maxVelDps;
+};
+struct SettingsDataV4 {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t  stationId, rcAddr;
+    MotorSettingsV4 motor[Board::NUM_MOTORS];
+    ServoSettingsOld servo[Board::NUM_SERVOS];
+    uint8_t  autoRun;
+    uint8_t  reserved[15];        // endstopHitPolicy was carved from here
+    uint32_t crc;
+};
+
+// v5: adds homeOffsetDeg
+struct MotorSettingsV5 {
+    uint8_t  motorType, encoderType, endstopType, homeOnStart;
+    uint8_t  homeDir, invert, jogMode, idleHold;
+    float    homeSpeedDps, homeTimeoutS, homeDistanceLimitDeg, homeOffsetDeg;
+    int32_t  countsPerRev;
+    float    gearRatio;
+    float    velKp, velKi, velKd;
+    uint32_t velMaxQpps;
+    float    posKp, posKi, posKd;
+    float    travelMinDeg, travelMaxDeg, traverseVelDps;
+    float    accelDps2, maxVelDps;
+};
+struct SettingsDataV5 {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t  stationId, rcAddr;
+    MotorSettingsV5 motor[Board::NUM_MOTORS];
+    ServoSettingsOld servo[Board::NUM_SERVOS];
+    uint8_t  autoRun;
+    uint8_t  endstopHitPolicy;    // carved from reserved without a bump
+    uint8_t  reserved[14];
+    uint32_t crc;
+};
+
+// v6: adds encInvert
 struct MotorSettingsV6 {
     uint8_t  motorType, encoderType, endstopType, homeOnStart;
     uint8_t  homeDir, invert, jogMode, idleHold, encInvert;
@@ -46,11 +113,42 @@ struct SettingsDataV6 {
     uint16_t version;
     uint8_t  stationId, rcAddr;
     MotorSettingsV6 motor[Board::NUM_MOTORS];
-    ServoSettingsV6 servo[Board::NUM_SERVOS];
+    ServoSettingsOld servo[Board::NUM_SERVOS];
     uint8_t  autoRun, endstopHitPolicy;
     uint8_t  reserved[14];
     uint32_t crc;
 };
+
+// Field names are identical across every version, so one template copies the
+// shared body and each caller fills in only what its version added.
+template <typename T>
+void copyShared(MotorSettings& n, const T& o) {
+    n.motorType   = o.motorType;   n.encoderType = o.encoderType;
+    n.endstopType = o.endstopType; n.homeOnStart = o.homeOnStart;
+    n.homeDir     = o.homeDir;     n.invert      = o.invert;
+    n.jogMode     = o.jogMode;     n.idleHold    = o.idleHold;
+    n.homeSpeedDps = o.homeSpeedDps;
+    n.homeTimeoutS = o.homeTimeoutS;
+    n.homeDistanceLimitDeg = o.homeDistanceLimitDeg;
+    n.countsPerRev = o.countsPerRev;  n.gearRatio = o.gearRatio;
+    n.velKp = o.velKp; n.velKi = o.velKi; n.velKd = o.velKd;
+    n.velMaxQpps = o.velMaxQpps;
+    n.posKp = o.posKp; n.posKi = o.posKi; n.posKd = o.posKd;
+    n.travelMinDeg = o.travelMinDeg;  n.travelMaxDeg = o.travelMaxDeg;
+    n.traverseVelDps = o.traverseVelDps;
+    n.accelDps2 = o.accelDps2;        n.maxVelDps = o.maxVelDps;
+}
+
+void copyServos(const ServoSettingsOld* old) {
+    for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) {
+        ServoSettings& n = Settings::d.servo[s];
+        n.minDeg = old[s].minDeg;         n.maxDeg = old[s].maxDeg;
+        n.startupDeg = old[s].startupDeg; n.slewDpsMax = old[s].slewDpsMax;
+        // These boards were driving both servos; keep them fitted rather
+        // than silently switching outputs off on upgrade.
+        n.type = (uint8_t)ServoType::SERVO;
+    }
+}
 
 } // namespace
 
@@ -70,42 +168,51 @@ bool Settings::load() {
     if (hdr.version == 6) {
         SettingsDataV6 old;
         EEPROM.get(0, old);
-        if (old.crc != crc32(&old, sizeof(SettingsDataV6) - sizeof(uint32_t))) return false;
+        if (old.crc != crc32(&old, sizeof(old) - sizeof(uint32_t))) return false;
         defaults();
-        d.stationId = old.stationId;
-        d.rcAddr    = old.rcAddr;
-        d.autoRun   = old.autoRun;
-        d.endstopHitPolicy = old.endstopHitPolicy;
+        d.stationId = old.stationId;  d.rcAddr = old.rcAddr;
+        d.autoRun   = old.autoRun;    d.endstopHitPolicy = old.endstopHitPolicy;
         for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-            const MotorSettingsV6& o = old.motor[m];
-            MotorSettings& n = d.motor[m];
-            n.motorType = o.motorType;     n.encoderType = o.encoderType;
-            n.endstopType = o.endstopType; n.homeOnStart = o.homeOnStart;
-            n.homeDir = o.homeDir;         n.invert = o.invert;
-            n.jogMode = o.jogMode;         n.idleHold = o.idleHold;
-            n.encInvert = o.encInvert;
-            n.homeSpeedDps = o.homeSpeedDps;
-            n.homeTimeoutS = o.homeTimeoutS;
-            n.homeDistanceLimitDeg = o.homeDistanceLimitDeg;
-            n.homeOffsetDeg = o.homeOffsetDeg;
-            n.countsPerRev = o.countsPerRev;  n.gearRatio = o.gearRatio;
-            n.velKp = o.velKp; n.velKi = o.velKi; n.velKd = o.velKd;
-            n.velMaxQpps = o.velMaxQpps;
-            n.posKp = o.posKp; n.posKi = o.posKi; n.posKd = o.posKd;
-            n.travelMinDeg = o.travelMinDeg;  n.travelMaxDeg = o.travelMaxDeg;
-            n.traverseVelDps = o.traverseVelDps;
-            n.accelDps2 = o.accelDps2;        n.maxVelDps = o.maxVelDps;
+            copyShared(d.motor[m], old.motor[m]);
+            d.motor[m].homeOffsetDeg = old.motor[m].homeOffsetDeg;
+            d.motor[m].encInvert     = old.motor[m].encInvert;
         }
-        for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) {
-            const ServoSettingsV6& o = old.servo[s];
-            ServoSettings& n = d.servo[s];
-            n.minDeg = o.minDeg;   n.maxDeg = o.maxDeg;
-            n.startupDeg = o.startupDeg;  n.slewDpsMax = o.slewDpsMax;
-            // A board upgrading from v6 was driving both servos, so keep them
-            // fitted rather than silently switching outputs off.
-            n.type = (uint8_t)ServoType::SERVO;
+        copyServos(old.servo);
+        _migratedFrom = 6;
+        return true;
+    }
+
+    if (hdr.version == 5) {
+        SettingsDataV5 old;
+        EEPROM.get(0, old);
+        if (old.crc != crc32(&old, sizeof(old) - sizeof(uint32_t))) return false;
+        defaults();
+        d.stationId = old.stationId;  d.rcAddr = old.rcAddr;
+        d.autoRun   = old.autoRun;    d.endstopHitPolicy = old.endstopHitPolicy;
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+            copyShared(d.motor[m], old.motor[m]);
+            d.motor[m].homeOffsetDeg = old.motor[m].homeOffsetDeg;
+            // encInvert keeps its default (off)
         }
-        return true;   // 'cfg save' rewrites as v7
+        copyServos(old.servo);
+        _migratedFrom = 5;
+        return true;
+    }
+
+    if (hdr.version == 4) {
+        SettingsDataV4 old;
+        EEPROM.get(0, old);
+        if (old.crc != crc32(&old, sizeof(old) - sizeof(uint32_t))) return false;
+        defaults();
+        d.stationId = old.stationId;  d.rcAddr = old.rcAddr;
+        d.autoRun   = old.autoRun;
+        // endstopHitPolicy and homeOffsetDeg keep their defaults
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+            copyShared(d.motor[m], old.motor[m]);
+        }
+        copyServos(old.servo);
+        _migratedFrom = 4;
+        return true;
     }
 
     return false;

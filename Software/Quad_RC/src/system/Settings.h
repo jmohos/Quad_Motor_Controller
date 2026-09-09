@@ -119,10 +119,22 @@ public:
 
     static uint32_t crc32(const void* data, size_t len);
 
+    // How begin() got the settings it is using. Reported on the console and
+    // the UI: losing a bench-tuned configuration must never be silent, and a
+    // migration is not persisted until the operator runs 'cfg save'.
+    enum class LoadResult : uint8_t { LOADED, MIGRATED, DEFAULTED };
+    static LoadResult loadResult()   { return _loadResult; }
+    static uint16_t   migratedFrom() { return _migratedFrom; }
+
     // save() stalls core 1 for the flash write; the control loop consumes
     // this flag to skip its overrun fault for that deliberate stall.
     static bool consumeFlashStall();
 
+private:
+    static LoadResult _loadResult;
+    static uint16_t   _migratedFrom;
+
+public:
     static constexpr uint32_t kMagic   = 0x514D4332u;  // "QMC2"
     static constexpr uint16_t kVersion = 7;   // v6 blobs migrate in load()
 };
