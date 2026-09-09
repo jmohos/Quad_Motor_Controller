@@ -112,13 +112,13 @@ channels: M1 and M2 are the high-power motors, M3 and M4 the servos.
 >M2 VEL         12.00
 ```
 
-| Columns | Width | Contents                                  |
-|---------|-------|-------------------------------------------|
-| 0       | 1     | cursor, `>` when this row is selected     |
-| 1–2     | 2     | channel name, `M1`–`M4`                   |
-| 3       | 1     | space                                     |
-| 4–7     | 4     | status token, left aligned                |
-| 8–20    | 13    | numeric value, right aligned              |
+| Columns | Width | Contents                              |
+|---------|-------|---------------------------------------|
+| 0       | 1     | cursor, `>` when this row is selected |
+| 1–2     | 2     | channel name, `M1`–`M4`               |
+| 3       | 1     | space                                 |
+| 4–7     | 4     | status token, left aligned            |
+| 8–20    | 13    | numeric value, right aligned          |
 
 The widths sum to exactly 21, so a row fills the panel without wrapping. A
 full-width row must start at x ≤ 2, since 21 characters at 6 px is 126 px.

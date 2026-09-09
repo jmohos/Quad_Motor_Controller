@@ -33,6 +33,7 @@ struct MotorSnap {
 struct Snapshot {
     uint32_t tick;                 // control-loop tick counter
     uint32_t loopMaxUs;            // worst-case loop body time since boot
+    uint32_t loopOverruns;         // ticks that missed their deadline
     SysState state;
 
     uint32_t faultsActive;

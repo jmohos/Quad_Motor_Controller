@@ -1,6 +1,7 @@
 #include "Settings.h"
 #include <EEPROM.h>
 #include "Faults.h"
+#include "Watchdog.h"
 
 SettingsData Settings::d;
 Settings::LoadResult Settings::_loadResult = Settings::LoadResult::DEFAULTED;
@@ -226,8 +227,13 @@ void Settings::save() {
     // EEPROM.commit() itself disables interrupts and parks core 1 for the
     // flash erase/program (framework EEPROM.cpp). Do NOT wrap it in another
     // idleOtherCore() - nesting the lockout deadlocks core 0.
+    // The erase/program parks core 1 and blocks core 0 for tens of
+    // milliseconds; start it with a full watchdog budget so a deliberate
+    // stall is never mistaken for a hang.
     s_flashStalled = true;
+    Watchdog::pause();
     EEPROM.commit();
+    Watchdog::pause();
 }
 
 void Settings::defaults() {
