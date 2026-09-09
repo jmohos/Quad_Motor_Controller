@@ -27,6 +27,7 @@
 #include "system/SharedState.h"
 #include "system/StateMachine.h"
 #include "system/States.h"
+#include "system/Watchdog.h"
 #include "ui/Ui.h"
 
 static constexpr const char* kFirmwareName    = "Quad Motor Controller";
@@ -49,6 +50,8 @@ static ServoChannel    g_servo[Board::NUM_SERVOS];
 // Settings or the mutexes until core 0 has initialized them.
 static volatile bool g_core0Ready = false;
 
+static uint32_t g_loopOverruns = 0;
+
 // =============================================================================
 //  Core 0 — console / UI / comms
 // =============================================================================
@@ -69,9 +72,13 @@ void setup() {
     Ui::begin();
 
     g_core0Ready = true;   // release core 1
+
+    // Armed last, so none of the bring-up above can trip it.
+    Watchdog::begin();
 }
 
 void loop() {
+    Watchdog::service();
     AnimComSlave::poll();
     Console::poll();
     Ui::poll();
@@ -278,10 +285,12 @@ void loop1() {
         // (cfg save) is expected to stall us - resync without complaint.
         nextTickUs = nowUs + Board::CONTROL_PERIOD_MS * 1000;
         if (!Settings::consumeFlashStall() && tick > 0) {
+            g_loopOverruns++;
             Faults::raise(FAULT_LOOP_OVERRUN);
         }
     }
     tick++;
+    Watchdog::controlTick();       // proof of life for core 0's watchdog feed
     const float dt = Board::CONTROL_PERIOD_MS / 1000.0f;
 
     // --- tick body ----------------------------------------------------------
@@ -371,5 +380,6 @@ void loop1() {
     uint32_t bodyUs = micros() - nowUs;
     if (bodyUs > loopMaxUs) loopMaxUs = bodyUs;
     s.loopMaxUs = loopMaxUs;
+    s.loopOverruns = g_loopOverruns;
     SharedState::publish(s);
 }

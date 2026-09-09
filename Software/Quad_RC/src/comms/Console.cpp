@@ -8,6 +8,7 @@
 #include "../system/Settings.h"
 #include "../system/SharedState.h"
 #include "../system/StateMachine.h"
+#include "../system/Watchdog.h"
 #include "../system/JogBus.h"
 #include "../motion/FollowMonitor.h"
 #include "../motion/MotorChannel.h"
@@ -354,6 +355,14 @@ void Console::handleLine(char* line) {
     else if (strcasecmp(argv[0], "anim")   == 0) cmdAnim();
     else if (strcasecmp(argv[0], "preset") == 0) cmdPreset(argc, argv);
     else if (strcasecmp(argv[0], "reboot") == 0) { Serial.println("rebooting..."); Serial.flush(); rp2040.reboot(); }
+    else if (strcasecmp(argv[0], "hang")   == 0) {
+        // Deliberately stall this core so the watchdog can be proven to work
+        // on the bench. Without a way to trigger it, an untested watchdog is
+        // just an assumption.
+        Serial.println("stalling core 0 - the watchdog should reset the board");
+        Serial.flush();
+        for (;;) { /* wait for the watchdog */ }
+    }
     else Serial.printf("unknown command '%s' - type 'help'\r\n", argv[0]);
 }
 
@@ -378,7 +387,7 @@ void Console::cmdHelp() {
     Serial.println("sim link on|off           force master link online (bench)");
     Serial.println("sim anim run|stop|off [pct]  inject/release a show command (bench)");
     Serial.println("estop                     show E-stop line (state machine owns it)");
-    Serial.println("ver | reboot");
+    Serial.println("ver | reboot | hang (watchdog test)");
     Serial.println("(text after '#' is ignored, so guide config blocks paste as-is)");
     Serial.println("(cfg show notes the units of backend-specific settings, RC vs BTS)");
 }
@@ -428,9 +437,12 @@ void Console::cmdStatus() {
             Serial.println();
         }
     }
-    Serial.printf("ctrl loop : tick %lu, worst %luus of %lums budget\r\n",
+    Serial.printf("ctrl loop : tick %lu, worst %luus of %lums, overruns %lu\r\n",
                   (unsigned long)s.tick, (unsigned long)s.loopMaxUs,
-                  (unsigned long)Board::CONTROL_PERIOD_MS);
+                  (unsigned long)Board::CONTROL_PERIOD_MS,
+                  (unsigned long)s.loopOverruns);
+    Serial.printf("watchdog  : %s\r\n",
+                  Watchdog::armed() ? "armed (both cores)" : "off");
 }
 
 void Console::cmdFaults() {
