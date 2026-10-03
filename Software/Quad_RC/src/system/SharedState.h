@@ -25,6 +25,16 @@ struct MotorSnap {
     int32_t cmdQpps;               // Roboclaw backend
     float   outDutyPct;            // BTS backend
     bool    encHealthy;            // BTS backend: AS5600 responding
+    // AS5600 failure detail, so "ENCODER M1" can say which job to go and do.
+    uint8_t encError;              // EncError - why the last sample failed
+    uint8_t encStatus;             // raw AS5600 STATUS register
+    bool    encStatusValid;        // STATUS was read: the chip is talking
+    bool    encLinesSampled;       // idle line levels below are meaningful
+    bool    encSdaHigh;            // idle SDA level (pull-up applied)
+    bool    encSclHigh;            // idle SCL level
+    uint32_t encOkCount;           // successful samples since boot
+    uint32_t encFailCount;         // failed samples since boot
+    uint8_t  encFailRun;           // consecutive failures right now
     uint8_t followTrip;            // FollowTrip - why MOTOR RUNAWAY fired
     float   followCmdDps;          // command and measurement at that moment
     float   followMeasDps;

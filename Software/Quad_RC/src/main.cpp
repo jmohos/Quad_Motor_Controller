@@ -351,6 +351,16 @@ void loop1() {
             msn.encCounts  = bc->encCounts();
             msn.outDutyPct = bc->outDutyPct();
             msn.encHealthy = bc->encoderHealthy();
+            const As5600& enc = bc->encoder();
+            msn.encError       = (uint8_t)enc.lastError();
+            msn.encStatus      = enc.status();
+            msn.encStatusValid = enc.statusValid();
+            msn.encLinesSampled = enc.linesSampled();
+            msn.encSdaHigh     = enc.sdaHigh();
+            msn.encSclHigh     = enc.sclHigh();
+            msn.encOkCount     = enc.okCount();
+            msn.encFailCount   = enc.failCount();
+            msn.encFailRun     = bc->encFailRun();
             fm = &bc->follow();
         }
         msn.followTrip    = (uint8_t)fm->trip();

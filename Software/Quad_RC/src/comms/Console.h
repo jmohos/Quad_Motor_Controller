@@ -26,6 +26,7 @@ private:
     static void cmdEstop(int argc, char** argv);
     static void cmdJog(int argc, char** argv);
     static void cmdMot();
+    static void cmdEnc();
     static void cmdAnim();
     static void cmdSim(int argc, char** argv);
     static void cmdPreset(int argc, char** argv);
