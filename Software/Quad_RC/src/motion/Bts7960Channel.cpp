@@ -7,6 +7,14 @@
 // same noise-tolerance reasoning as the Roboclaw bus supervision.
 static constexpr uint8_t kEncFailThreshold = 20;   // 0.1 s at 200 Hz
 
+// Once the encoder is declared faulty, stop asking every tick. A dead sensor
+// costs a full bus timeout per attempt (As5600::kBusTimeoutMs, twice), and at
+// 200 Hz that is a standing tax on the control loop for a reading nobody can
+// use - the axis is already faulted and refusing motion. Retrying at 10 Hz
+// still picks a reconnected encoder up within a tick or two of an operator
+// seating the plug.
+static constexpr uint32_t kEncRetryMs = 100;
+
 // Measured velocity low-pass. One AS5600 count at 200 Hz is a coarse
 // quantum, so differentiating raw position is noisy; this smooths it
 // without adding meaningful lag at show speeds.
@@ -107,7 +115,26 @@ void Bts7960Channel::update(float dt) {
     const MotorSettings& ms = Settings::d.motor[_m];
 
     // --- feedback -----------------------------------------------------------
-    if (hasEncoder()) {
+    // A fault bit must not outlive the configuration that raised it. The block
+    // below is the ONLY place FAULT_AS5600_Mx is ever cleared, and it does not
+    // run without an encoder - so turning the encoder off while the fault was
+    // active (cfg set mN.enc none, to limp along open loop) used to strand the
+    // bit ACTIVE forever: nothing polls, nothing clears, canAcknowledge()
+    // refuses, and the board sits locked out of FAULT until a reboot happens to
+    // wash it out. An unconfigured encoder has nothing to be unhealthy about.
+    if (!hasEncoder()) {
+        if (!_encOk) {
+            _encOk = true;
+            _encFails = 0;
+            _encResync = true;   // start clean if an encoder is configured again
+            Faults::clear((FaultBit)(FAULT_AS5600_M1 + _m));
+        }
+    }
+    // While the encoder is healthy (and through the failure run that declares
+    // it faulty) this samples every tick, so a real fault is caught inside
+    // kEncFailThreshold. Only once faulty does it back off to kEncRetryMs.
+    else if (_encOk || millis() - _encLastTryMs >= kEncRetryMs) {
+        _encLastTryMs = millis();
         float prevPos = _posDeg;
         if (_enc.update()) {
             _encFails = 0;
@@ -116,10 +143,18 @@ void Bts7960Channel::update(float dt) {
                 Faults::clear((FaultBit)(FAULT_AS5600_M1 + _m));
             }
             _posDeg = ((float)(_enc.counts() - _zeroCounts) / countsPerDeg()) * fbSignf();
-            float raw = (dt > 0.0f) ? (_posDeg - prevPos) / dt : 0.0f;
-            _velDps += kVelFilterAlpha * (raw - _velDps);
-        } else if (_encFails < 255) {
-            if (++_encFails >= kEncFailThreshold && _encOk) {
+            // After a backed-off gap the previous sample is many ticks old, so
+            // differentiating against dt would invent a huge velocity (and a
+            // matching PID kick) on the recovery tick. Re-prime instead.
+            if (_encResync) {
+                _encResync = false;
+            } else {
+                float raw = (dt > 0.0f) ? (_posDeg - prevPos) / dt : 0.0f;
+                _velDps += kVelFilterAlpha * (raw - _velDps);
+            }
+        } else {
+            _encResync = true;
+            if (_encFails < 255 && ++_encFails >= kEncFailThreshold && _encOk) {
                 _encOk = false;
                 Faults::raise((FaultBit)(FAULT_AS5600_M1 + _m));
             }

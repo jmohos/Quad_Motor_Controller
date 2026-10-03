@@ -10,6 +10,8 @@
 #include "../system/StateMachine.h"
 #include "../system/Watchdog.h"
 #include "../system/JogBus.h"
+#include "../drivers/As5600.h"
+#include "../motion/Bts7960Channel.h"
 #include "../motion/FollowMonitor.h"
 #include "../motion/MotorChannel.h"
 #include "../motion/RoboclawChannel.h"
@@ -337,6 +339,7 @@ void Console::handleLine(char* line) {
     else if (strcasecmp(argv[0], "estop")  == 0) cmdEstop(argc, argv);
     else if (strcasecmp(argv[0], "jog")    == 0) cmdJog(argc, argv);
     else if (strcasecmp(argv[0], "mot")    == 0) cmdMot();
+    else if (strcasecmp(argv[0], "enc")    == 0) cmdEnc();
     else if (strcasecmp(argv[0], "home")   == 0) {
         Serial.println(StateMachine::requestHome()
                        ? "homing all motors with endstop switches"
@@ -382,6 +385,7 @@ void Console::cmdHelp() {
     Serial.println("jog m1|m2 vel|pos|duty <v>  jog a motor (MANUAL state only)");
     Serial.println("jog stop                  stop all jogs");
     Serial.println("mot                       motor channel + Roboclaw bus detail");
+    Serial.println("enc                       AS5600 encoder detail: why ENCODER Mx is faulted");
     Serial.println("home                      re-home motors with endstop switches");
     Serial.println("anim                      station program, show state, RS485 link");
     Serial.println("sim link on|off           force master link online (bench)");
@@ -646,6 +650,10 @@ void Console::cmdMot() {
                           m + 1, mode, ms.target, ms.posDeg, ms.velDps,
                           (long)ms.encCounts, ms.outDutyPct,
                           ms.encHealthy ? "ok" : "FAULT");
+            if (!ms.encHealthy) {
+                Serial.printf("     enc fault: %s - run 'enc' for detail\r\n",
+                              encErrorName((EncError)ms.encError));
+            }
         } else {
             Serial.printf("m%u: unconfigured (cfg set m%u.type)\r\n", m + 1, m + 1);
         }
@@ -667,6 +675,78 @@ void Console::cmdMot() {
         if (s.rcStatusValid) Serial.printf(" | status 0x%08lx", (unsigned long)s.rcStatusReg);
         if (s.rcBattValid)   Serial.printf(" | batt %u.%02u V", s.rcBattMv / 1000, (s.rcBattMv % 1000) / 10);
         Serial.println();
+    }
+}
+
+// Encoder detail. The point of this command is that "ENCODER M1" alone cannot
+// tell an operator whether to seat a connector, fix wiring, or move a magnet -
+// three completely different jobs. The STATUS register is the fork: if it read
+// back at all then the chip is alive and the wiring is good, so the problem is
+// mechanical (the magnet). If it did not, the idle line levels say whether the
+// bus is empty or being held low.
+void Console::cmdEnc() {
+    Snapshot s = SharedState::read();
+    bool any = false;
+
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        const MotorSnap& ms = s.motor[m];
+        if (ms.backend != BACKEND_BTS7960) continue;
+        if (Settings::d.motor[m].encoderType != (uint8_t)EncoderType::AS5600) {
+            Serial.printf("m%u: encoder type is '%s' - no AS5600 to report on\r\n",
+                          m + 1,
+                          kEncoderTypeNames[Settings::d.motor[m].encoderType < 3
+                                            ? Settings::d.motor[m].encoderType : 0]);
+            any = true;
+            continue;
+        }
+        any = true;
+
+        EncError err = (EncError)ms.encError;
+        Serial.printf("m%u: AS5600 on I2C%u (SDA gpio%u, SCL gpio%u) @ %lu kHz, addr 0x%02X\r\n",
+                      m + 1, m, Board::AS5600_SDA[m], Board::AS5600_SCL[m],
+                      (unsigned long)(Board::AS5600_I2C_HZ / 1000), As5600::kAddr);
+        Serial.printf("    state    : %s", ms.encHealthy ? "ok" : "FAULT");
+        if (!ms.encHealthy) Serial.printf("  (%s)", encErrorName(err));
+        Serial.println();
+        Serial.printf("    samples  : %lu ok, %lu failed, %u failing in a row\r\n",
+                      (unsigned long)ms.encOkCount, (unsigned long)ms.encFailCount,
+                      ms.encFailRun);
+
+        // Did the chip answer at all? This is the whole diagnosis in one line.
+        if (ms.encStatusValid) {
+            Serial.printf("    chip     : REPLIED - STATUS 0x%02X  MD=%u ML=%u MH=%u\r\n",
+                          ms.encStatus,
+                          (ms.encStatus & As5600::ST_MAGNET_DET)  ? 1 : 0,
+                          (ms.encStatus & As5600::ST_MAGNET_LOW)  ? 1 : 0,
+                          (ms.encStatus & As5600::ST_MAGNET_HIGH) ? 1 : 0);
+            Serial.println("               (MD=magnet detected, ML=too weak/far, MH=too strong/close)");
+            Serial.printf("    counts   : %ld (from zero) | pos %.2f deg\r\n",
+                          (long)ms.encCounts, ms.posDeg);
+        } else if (err == EncError::NOT_STARTED) {
+            // No transaction was ever attempted, so there is no bus evidence
+            // to report - claiming the chip was silent would be a lie.
+            Serial.println("    chip     : NOT POLLED - this bus was never brought up");
+        } else {
+            Serial.println("    chip     : SILENT - no reply to a STATUS read");
+            if (ms.encLinesSampled) {
+                Serial.printf("    bus idle : SDA %s, SCL %s\r\n",
+                              ms.encSdaHigh ? "HIGH (free)" : "LOW  (held!)",
+                              ms.encSclHigh ? "HIGH (free)" : "LOW  (held!)");
+                if (ms.encSdaHigh && ms.encSclHigh) {
+                    Serial.println("               both lines free, so the bus is healthy and empty:");
+                    Serial.println("               nothing is answering at 0x36 at all");
+                } else {
+                    Serial.println("               a held line means the pull-ups cannot release the bus:");
+                    Serial.println("               short to ground, unpowered sensor, or wrong gpio");
+                }
+            }
+        }
+
+        Serial.printf("    -> %s\r\n", encErrorHint(err));
+    }
+
+    if (!any) {
+        Serial.println("no BTS7960 motor is configured (cfg set m1.type bts7960)");
     }
 }
 

@@ -549,6 +549,30 @@ Differences that matter when moving settings between the two backends:
 - **AS5600 health** is supervised: a missing/weak/too-strong magnet or a
   dead I2C bus raises the `ENCODER M1`/`ENCODER M2` critical fault after
   0.1 s. `mot` shows `enc ok` or `enc FAULT` per motor.
+- **`enc` says *why*.** "ENCODER M1" covers three unrelated jobs — seat a
+  connector, fix wiring, move a magnet — so `enc` reports which one. The
+  fork is whether the chip answered a STATUS read:
+
+  | `enc` says | Meaning | Do this |
+  |---|---|---|
+  | `chip: REPLIED`, `MD=0` | Wiring is good; no magnet in range | Fit the magnet, check it faces the die |
+  | `chip: REPLIED`, `ML=1` | Wiring is good; air gap too large | Close the gap (target ~0.5–3 mm) |
+  | `chip: REPLIED`, `MH=1` | Wiring is good; magnet too close | Open the gap |
+  | `chip: SILENT`, both lines `HIGH` | Bus healthy but empty — nothing at 0x36 | Seat the connector, check 3V3, check SDA/SCL are not swapped |
+  | `chip: SILENT`, a line `LOW` | A line is held down; pull-ups cannot release it | Look for a short to ground, an unpowered sensor clamping the bus, or the wrong GPIO |
+
+  The idle SDA/SCL levels are sampled by the driver itself (with pull-ups
+  applied, while the bus is torn down after a failure), so a stuck line is
+  visible without a scope.
+- **Turning the encoder off releases the fault.** `cfg set mN.enc none` drops
+  the channel to open loop and clears `ENCODER MN`, so a board with a dead
+  sensor can still be jogged on duty and driven on velocity while you wait for
+  a replacement. Position commands and homing stay refused — there is no
+  reference to servo to.
+- **Attaching an encoder needs a reboot.** The channel's hardware is chosen
+  once at start-up, so setting `mN.enc as5600` on a board that booted without
+  one brings up no I2C bus. `enc` reports `NOT POLLED` rather than a bus error.
+  `cfg save`, then reboot.
 
 The bring-up sequence (steps 6–10) is otherwise identical: check polarity
 open loop with `jog m1 duty 10`, then velocity, then position.
