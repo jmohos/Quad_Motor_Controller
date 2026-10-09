@@ -8,6 +8,7 @@
 //    core 1 (setup1/loop1) — 200 Hz control loop
 // =============================================================================
 #include <Arduino.h>
+#include "FwVersion.h"      // generated: FW_GIT_DESC
 #include "animation/AnimationEngine.h"
 #include "board/Board.h"
 #include "comms/AnimComProtocol.h"
@@ -31,7 +32,9 @@
 #include "ui/Ui.h"
 
 static constexpr const char* kFirmwareName    = "Quad Motor Controller";
-static constexpr const char* kFirmwareVersion = "2.0.0-phase6";
+// Release number by hand; the git commit (and "-dirty" for uncommitted
+// changes) is stamped in at build time by scripts/git_version.py.
+static constexpr const char* kFirmwareVersion = "2.0.0+" FW_GIT_DESC;
 
 // Channel objects live statically; g_motor[] holds whichever backend the NVM
 // personality selects (nullptr = not yet supported, e.g. BTS until Phase 5).
@@ -351,6 +354,16 @@ void loop1() {
             msn.encCounts  = bc->encCounts();
             msn.outDutyPct = bc->outDutyPct();
             msn.encHealthy = bc->encoderHealthy();
+            const As5600& enc = bc->encoder();
+            msn.encError       = (uint8_t)enc.lastError();
+            msn.encStatus      = enc.status();
+            msn.encStatusValid = enc.statusValid();
+            msn.encLinesSampled = enc.linesSampled();
+            msn.encSdaHigh     = enc.sdaHigh();
+            msn.encSclHigh     = enc.sclHigh();
+            msn.encOkCount     = enc.okCount();
+            msn.encFailCount   = enc.failCount();
+            msn.encFailRun     = bc->encFailRun();
             fm = &bc->follow();
         }
         msn.followTrip    = (uint8_t)fm->trip();
