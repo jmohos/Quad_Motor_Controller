@@ -51,6 +51,8 @@ public:
     float   outDutyPct() const { return _outDuty; }
     int32_t encCounts() const  { return _enc.counts() - _zeroCounts; }
     bool    encoderHealthy() const { return _encOk; }
+    const As5600& encoder() const { return _enc; }
+    uint8_t encFailRun() const { return _encFails; }   // consecutive failures
     const FollowMonitor& follow() const { return _follow; }
 
 private:
@@ -71,6 +73,8 @@ private:
     int32_t     _zeroCounts = 0;      // counts corresponding to 0 deg
     bool        _encOk = false;
     uint8_t     _encFails = 0;
+    uint32_t    _encLastTryMs = 0;    // retry backoff while faulty
+    bool        _encResync = true;    // skip the velocity derivative next sample
     bool        _begun = false;
 
     Bts7960 _drv;
