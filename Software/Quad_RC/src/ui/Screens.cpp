@@ -165,9 +165,19 @@ public:
         Tft::field(0, X0, rowY(0), 2,
                    (s.animState == ANIMCOM_STATE_RUN_AUTO) ? Theme::RUN : Theme::IDLE,
                    9, "%s", act);
-        Tft::field(1, X0, rowY(2), 1, Theme::LABEL, 21, "%-8s step %u/%u",
-                   AnimationEngine::programName(),
-                   s.animSteps ? s.animStep + 1 : 0, s.animSteps);
+        // While running, the step's name beats the program name, which the
+        // About screen already shows.
+        const StationProgram* prog = AnimationEngine::program();
+        const char* label = (prog && s.animStepRunning && s.animStep < prog->stepCount)
+                            ? prog->steps[s.animStep].label : nullptr;
+        if (label) {
+            Tft::field(1, X0, rowY(2), 1, Theme::LABEL, 21, "%u/%u %-15.15s",
+                       s.animStep + 1, s.animSteps, label);
+        } else {
+            Tft::field(1, X0, rowY(2), 1, Theme::LABEL, 21, "%-8s step %u/%u",
+                       AnimationEngine::programName(),
+                       s.animSteps ? s.animStep + 1 : 0, s.animSteps);
+        }
         Tft::field(2, X0, rowY(3), 1, Theme::LABEL, 21, "intensity     %3u%%",
                    s.animIntensity);
 

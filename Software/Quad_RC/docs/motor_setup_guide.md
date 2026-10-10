@@ -588,14 +588,16 @@ adding a station is a table entry, not new code. Currently defined:
 | 3       | Generator | both motors rotate continuously at 60 deg/s                           |
 | 6       | Robot     | both motors sweep 0 → 180° with a 1 s hold at each end, servos mirror |
 | 7       | Meter     | motor 1 sweeps to 180°, holds 2 s, returns to 0°, holds 1.5 s         |
+| 8       | Lion      | rests 10 s with the lion actuator (M2, open loop, no encoder) retracting; coil (M1) rises, then the lion extends on a timer with strobes (S3) on; mane (S4) lifts once tilted; holds 10 s; coil lowers, and at 80 % height effects go off and the lion retracts |
 
 How a program is written — **all four channels in every step**. Each field
 is an array indexed by channel: `[0]`/`[1]` are motors 1/2, and the servo
 arrays are servos 3/4.
 
 ```
-.act        motor: POSITION | VELOCITY | STOP | NONE (goes limp - idle policy)
-.deg        motor: absolute degrees (POSITION) or deg/s (VELOCITY)
+.act        motor: POSITION | VELOCITY | DUTY | STOP | NONE (goes limp - idle policy)
+.deg        motor: absolute degrees (POSITION), deg/s (VELOCITY), or
+            open-loop percent -100..+100 (DUTY - no encoder needed)
 .speed      motor: traverse deg/s at 100% intensity; 0 = its traversevel
 .servoAct   servo: MOVE | NONE (holds its current angle)
 .servoDeg   servo: absolute degrees
@@ -603,7 +605,23 @@ arrays are servos 3/4.
 .durationMs 0 = until every commanded channel arrives (servos included)
             n = hold n milliseconds
             ANIM_FOREVER = never advance (continuous motion)
+
+optional - leave out unless needed:
+.fixedSpeed motor: true = .speed ignores show intensity
+.passMotor  1 or 2: an arrival step ends as soon as that motor passes
+.passDeg    passDeg heading for its target, without waiting for the rest
 ```
+
+A pass-point step lets one axis's progress cue the others mid-move. Station
+8 lowers the coil in a step with `.passMotor = 1, .passDeg = 80 % height`;
+the next step keeps the coil heading for the same target, so it never
+pauses, while switching the effects off and starting the lion down.
+
+A `DUTY` motor has no feedback, so an arrival step never waits for it -
+give its moves a timed step long enough for the full travel. Station 8
+drives its lion actuator at ±100 % for `kTiltTravelMs`, relying on the
+actuator's own end-of-travel cutoffs. Such a motor is set to
+`encoder none`, `endstop none`, `homeonstart off` (homing needs feedback).
 
 **Channels are independent within a step and synchronised by the step.**
 Writing different targets per channel gives counter-motion that still lands
@@ -690,7 +708,8 @@ master normally — and `sim anim run` still works for bench testing.
 Bench testing without an animation controller:
 
 ```
-anim                     show program, step, link, servos
+anim                     current step, what it commands and waits on, recent steps
+anim trace on|off        print every step change live, with why it ended
 sim anim run 100         start the program as if the master commanded it
 sim anim run 50          same choreography at half speed
 sim anim stop            stop
@@ -700,6 +719,34 @@ sim link on|off          force REMOTE / allow LOCAL fallback
 
 A `sim anim` command takes an override so a live master's own show state
 cannot immediately overwrite it; `sim anim off` hands control back.
+
+### Following a program while debugging
+
+`anim trace on` prints one line per step change, as it happens, naming the
+step now running and why the previous one ended:
+
+```
+[  12.40 s] step 1/7 rest           <- show started
+[  22.41 s] step 2/7 coil rising    <- step 1 timer after 10.0 s
+[  41.87 s] step 3/7 lion lifting   <- step 2 arrived after 19.5 s
+[  51.88 s] step 4/7 peak hold      <- step 3 timer after 10.0 s
+[  61.89 s] step 5/7 coil lowering  <- step 4 timer after 10.0 s
+[  65.70 s] step 6/7 lion lowering  <- step 5 passed cue after 3.8 s
+```
+
+The reasons are `timer`, `arrived`, `passed cue` (a pass-point step),
+`TIMED OUT` and `show stopped`. **`TIMED OUT` is the one to chase**: an
+arrival step gave up because a commanded move never reached its target —
+a stalled axis, a target outside the travel limits, or a servo that cannot
+reach its angle. The program carries on rather than hang, so without the
+trace the only symptom is a figure out of step.
+
+`anim` on its own shows the step running now, what each channel is told to
+do, and its end condition with live progress — for an arrival step, each
+channel's position against its target and whether it has arrived, so you
+can see which one the step is waiting on. It also lists the last 8 step
+changes, so you can look back after the fact without having had the trace
+on. Give steps a `.label` to make all of this read as choreography.
 
 ## Troubleshooting
 

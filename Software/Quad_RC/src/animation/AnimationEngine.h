@@ -16,8 +16,33 @@
 #include "../motion/ServoChannel.h"
 #include "../system/AnimBus.h"
 
+// Why a step ended - or, for START/STOPPED, why the program began or halted.
+enum class StepEnd : uint8_t {
+    NONE = 0,    // still running
+    START,       // show began (RUN_AUTO), program entered step 1
+    TIMER,       // durationMs elapsed
+    ARRIVED,     // every commanded channel reached its target
+    PASSED,      // the pass-point motor crossed passDeg
+    TIMEOUT,     // arrival deadline hit: something never got there
+    STOPPED,     // show left RUN_AUTO mid-step
+};
+const char* stepEndName(StepEnd e);
+
+// One program transition, kept in a small history for debugging. Recorded on
+// core 1 by the engine; it reaches core 0 inside the Snapshot.
+struct AnimEvent {
+    uint32_t atMs;       // millis() when it happened
+    uint32_t heldMs;     // how long the step that ended had run
+    uint8_t  fromStep;   // step that ended (0-based); unused for START
+    uint8_t  toStep;     // step now running (0-based); unused for STOPPED
+    StepEnd  cause;
+};
+static constexpr uint8_t ANIM_LOG_LEN = 8;   // power of two
+
 class AnimationEngine {
 public:
+    static constexpr float kArriveTolDeg = 2.0f;   // POSITION arrival band
+
     static void begin();
     static void reset();                       // restart at step 0
 
@@ -36,6 +61,16 @@ public:
     static uint8_t     stepCount()    { return _prog ? _prog->stepCount : 0; }
     static uint8_t     defaultIntensity();
 
+    // Program table, for describing a step (const data, safe from any core).
+    static const StationProgram* program() { return _prog; }
+
+    // Core 1 only - main.cpp copies these into the Snapshot.
+    static bool     stepRunning()    { return _stepEntered; }
+    static uint32_t stepStartMs()    { return _stepStartMs; }
+    static uint32_t stepDeadlineMs() { return _stepDeadlineMs; }
+    static uint32_t eventSeq()       { return _logSeq; }   // events ever logged
+    static const AnimEvent& event(uint32_t seq) { return _log[seq % ANIM_LOG_LEN]; }
+
 private:
     static void applyStep(const AnimStep& s, uint8_t intensity,
                           MotorChannel* const* motors, ServoChannel* servos,
@@ -43,14 +78,19 @@ private:
     static uint32_t arrivalTimeoutMs(const AnimStep& s, uint8_t intensity,
                                      MotorChannel* const* motors,
                                      ServoChannel* servos);
-    static bool stepComplete(const AnimStep& s, uint32_t nowMs,
-                             MotorChannel* const* motors,
-                             ServoChannel* servos);
-    static void advance(uint32_t nowMs);
+    static StepEnd stepComplete(const AnimStep& s, uint32_t nowMs,
+                                MotorChannel* const* motors,
+                                ServoChannel* servos);
+    static void advance(uint32_t nowMs, StepEnd why);
+    static void halt(uint32_t nowMs);
+    static void logEvent(uint32_t nowMs, StepEnd cause, uint8_t from, uint8_t to);
 
     static const StationProgram* _prog;
     static uint8_t  _step;
     static uint32_t _stepStartMs;
     static uint32_t _stepDeadlineMs;   // arrival-wait safety timeout
     static bool     _stepEntered;
+    static StepEnd  _pendingCause;     // why the step about to be entered began
+    static AnimEvent _log[ANIM_LOG_LEN];
+    static uint32_t  _logSeq;
 };
