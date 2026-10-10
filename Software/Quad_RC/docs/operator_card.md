@@ -69,7 +69,8 @@ Open the monitor at 115200; the prompt appears whenever you connect.
 status                    state, faults, endstops, homing, loop timing
 mot                       every channel plus the Roboclaw bus
 enc                       why ENCODER Mx is faulted: chip, bus, or magnet
-anim                      program, step, show state, link
+anim                      program, step + what it waits on, show state, link
+anim trace on|off         live log of every step change and why
 faults                    active and latched causes, by name
 
 manual on | off           enter or leave manual control

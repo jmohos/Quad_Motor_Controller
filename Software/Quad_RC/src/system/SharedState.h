@@ -12,6 +12,7 @@
 #include <pico/mutex.h>
 #include "../board/Board.h"
 #include "States.h"
+#include "../animation/AnimationEngine.h"   // AnimEvent
 
 enum : uint8_t { BACKEND_NONE = 0, BACKEND_ROBOCLAW = 1, BACKEND_BTS7960 = 2 };
 
@@ -66,6 +67,11 @@ struct Snapshot {
     uint8_t  animState;            // ANIMCOM_STATE_*
     uint8_t  animIntensity;        // percent
     uint8_t  animStep, animSteps;  // program position
+    bool     animStepRunning;      // a step is in progress (show running)
+    uint32_t animStepElapsedMs;    // time in the current step
+    int32_t  animStepTimeoutMs;    // arrival steps: ms left before the deadline
+    uint32_t animEventSeq;         // transitions ever logged
+    AnimEvent animEvents[ANIM_LOG_LEN];   // last few, indexed seq % ANIM_LOG_LEN
     uint32_t animRxFrames, animCrcErrors, animSeqGaps;
 
     bool     rcBusOnline;          // Roboclaw answering on packet serial

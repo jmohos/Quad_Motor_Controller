@@ -134,6 +134,7 @@ const char* g_fwVer  = "";
 } // namespace
 
 static const char* animStateName(uint8_t s);
+static const char* stepLabel(uint8_t i);
 static void warnEncInvert(const char* key);
 
 // homespeed, homedist and hometimeout are coupled: the timeout covers the
@@ -275,6 +276,8 @@ void Console::poll() {
     g_wasConnected = connected;
     if (!connected) return;
 
+    pollAnimTrace();
+
     while (Serial.available()) {
         char c = (char)Serial.read();
         if (c == '\r' || c == '\n') {
@@ -362,7 +365,7 @@ void Console::handleLine(char* line) {
         else Serial.println("usage: manual on|off");
     }
     else if (strcasecmp(argv[0], "sim")    == 0) cmdSim(argc, argv);
-    else if (strcasecmp(argv[0], "anim")   == 0) cmdAnim();
+    else if (strcasecmp(argv[0], "anim")   == 0) cmdAnim(argc, argv);
     else if (strcasecmp(argv[0], "preset") == 0) cmdPreset(argc, argv);
     else if (strcasecmp(argv[0], "reboot") == 0) { Serial.println("rebooting..."); Serial.flush(); rp2040.reboot(); }
     else if (strcasecmp(argv[0], "hang")   == 0) {
@@ -394,7 +397,8 @@ void Console::cmdHelp() {
     Serial.println("mot                       motor channel + Roboclaw bus detail");
     Serial.println("enc                       AS5600 encoder detail: why ENCODER Mx is faulted");
     Serial.println("home                      re-home motors with endstop switches");
-    Serial.println("anim                      station program, show state, RS485 link");
+    Serial.println("anim                      station program, current step + what it waits on, recent steps");
+    Serial.println("anim trace on|off         print every step change live, with why it ended");
     Serial.println("sim link on|off           force master link online (bench)");
     Serial.println("sim anim run|stop|off [pct]  inject/release a show command (bench)");
     Serial.println("estop                     show E-stop line (state machine owns it)");
@@ -410,11 +414,11 @@ void Console::cmdStatus() {
                   (unsigned long)(up / 60), (unsigned long)(up % 60));
     Serial.printf("state     : %s\r\n", sysStateName(s.state));
     Serial.printf("station   : %u\r\n", Settings::d.stationId);
-    Serial.printf("animcom   : %s | show %s %u%% | %s step %u/%u  (see 'anim')\r\n",
+    Serial.printf("animcom   : %s | show %s %u%% | %s step %u/%u %s  (see 'anim')\r\n",
                   s.linkOnline ? "online" : "offline",
                   animStateName(s.animState), s.animIntensity,
                   AnimationEngine::programName(),
-                  s.animStep + 1, s.animSteps);
+                  s.animStep + 1, s.animSteps, stepLabel(s.animStep));
     if (Settings::loadResult() == Settings::LoadResult::DEFAULTED) {
         Serial.println("settings  : *** RESET TO DEFAULTS - re-enter and save ***");
     } else if (Settings::loadResult() == Settings::LoadResult::MIGRATED) {
@@ -778,7 +782,154 @@ static const char* animStateName(uint8_t s) {
     }
 }
 
-void Console::cmdAnim() {
+// ---------------------------------------------------------------------------
+// Animation debugging: what the program is doing and why it moved on.
+// ---------------------------------------------------------------------------
+static bool     g_animTrace   = false;
+static uint32_t g_traceSeq    = 0;     // events already printed
+static uint32_t g_tracePollMs = 0;
+
+static const AnimStep* progStep(uint8_t i) {
+    const StationProgram* p = AnimationEngine::program();
+    return (p && i < p->stepCount) ? &p->steps[i] : nullptr;
+}
+
+static const char* stepLabel(uint8_t i) {
+    const AnimStep* st = progStep(i);
+    return (st && st->label) ? st->label : "";
+}
+
+static void printEvent(const AnimEvent& e, uint8_t nSteps) {
+    Serial.printf("[%8.2f s] ", e.atMs * 0.001f);
+    switch (e.cause) {
+    case StepEnd::START:
+        Serial.printf("step %u/%u %-14s <- show started\r\n",
+                      e.toStep + 1, nSteps, stepLabel(e.toStep));
+        break;
+    case StepEnd::STOPPED:
+        Serial.printf("show stopped in step %u/%u %s after %.1f s\r\n",
+                      e.fromStep + 1, nSteps, stepLabel(e.fromStep), e.heldMs * 0.001f);
+        break;
+    default:
+        Serial.printf("step %u/%u %-14s <- step %u %s after %.1f s%s\r\n",
+                      e.toStep + 1, nSteps, stepLabel(e.toStep),
+                      e.fromStep + 1, stepEndName(e.cause), e.heldMs * 0.001f,
+                      (e.cause == StepEnd::TIMEOUT)
+                          ? "  (a commanded move never arrived)" : "");
+        break;
+    }
+}
+
+// What each channel is told to do in this step, on one line. A position
+// move shows the speed it really gets: the step's (or traversevel), scaled
+// by intensity, floored like the engine, then capped by maxvel.
+static void printStepCommands(const AnimStep& st, uint8_t intensity) {
+    Serial.print("commands  :");
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        Serial.printf(" m%u ", m + 1);
+        switch (st.act[m]) {
+            case AnimAct::POSITION: {
+                const MotorSettings& ms = Settings::d.motor[m];
+                float base  = (st.speed[m] > 0.0f) ? st.speed[m] : ms.traverseVelDps;
+                float scale = st.fixedSpeed[m] ? 1.0f : intensity * 0.01f;
+                float vel   = max(5.0f, base * scale);
+                bool capped = ms.maxVelDps > 0.0f && vel > ms.maxVelDps;
+                if (capped) vel = ms.maxVelDps;
+                Serial.printf("pos %.1f deg @ %.0f deg/s%s", st.deg[m], vel,
+                              capped ? " (maxvel cap)" : "");
+                break;
+            }
+            case AnimAct::VELOCITY: Serial.printf("vel %.1f deg/s", st.deg[m]);   break;
+            case AnimAct::DUTY:     Serial.printf("duty %+.0f%%", st.deg[m]);     break;
+            case AnimAct::STOP:     Serial.print("stop");                        break;
+            default:                Serial.print("idle");                        break;
+        }
+        if (st.fixedSpeed[m]) Serial.print(" (fixed)");
+        Serial.print(" |");
+    }
+    for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
+        if (st.servoAct[v] == ServoAct::MOVE) Serial.printf(" s%u %.0f deg", v + 3, st.servoDeg[v]);
+        else                                  Serial.printf(" s%u hold", v + 3);
+        if (v + 1 < Board::NUM_SERVOS) Serial.print(" |");
+    }
+    Serial.println();
+}
+
+// The step's end condition, with live progress toward it.
+static void printStepWait(const AnimStep& st, const Snapshot& s) {
+    const float tmoS = s.animStepTimeoutMs * 0.001f;
+    if (st.durationMs == ANIM_FOREVER) {
+        Serial.println("ends      : never (continuous motion)");
+        return;
+    }
+    if (st.durationMs > 0) {
+        Serial.printf("ends      : timer %.1f / %.1f s\r\n",
+                      s.animStepElapsedMs * 0.001f, st.durationMs * 0.001f);
+        return;
+    }
+    if (st.passMotor >= 1 && st.passMotor <= Board::NUM_MOTORS) {
+        uint8_t m = st.passMotor - 1;
+        Serial.printf("ends      : when m%u passes %.1f deg (now %.1f, heading to %.1f)"
+                      " | timeout in %.1f s\r\n",
+                      m + 1, st.passDeg, s.motor[m].posDeg, st.deg[m], tmoS);
+        return;
+    }
+    Serial.printf("ends      : when every channel below arrives | timeout in %.1f s\r\n", tmoS);
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        if (st.act[m] != AnimAct::POSITION) continue;
+        const MotorSettings& ms = Settings::d.motor[m];
+        float target = constrain(st.deg[m], ms.travelMinDeg, ms.travelMaxDeg);
+        if (ms.encoderType == (uint8_t)EncoderType::NONE) {
+            Serial.printf("            m%u no encoder - not waited on\r\n", m + 1);
+            continue;
+        }
+        bool at = fabsf(s.motor[m].posDeg - target) <= AnimationEngine::kArriveTolDeg;
+        Serial.printf("            m%u %8.1f -> %8.1f deg  %s%s\r\n", m + 1,
+                      s.motor[m].posDeg, target, at ? "arrived" : "waiting",
+                      (target != st.deg[m]) ? "  (clamped to travel limits)" : "");
+    }
+    for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
+        if (st.servoAct[v] != ServoAct::MOVE) continue;
+        bool at = fabsf(s.servoActual[v] - s.servoTarget[v]) < 0.5f;
+        Serial.printf("            s%u %8.1f -> %8.1f deg  %s\r\n", v + 3,
+                      s.servoActual[v], s.servoTarget[v], at ? "arrived" : "waiting");
+    }
+}
+
+void Console::pollAnimTrace() {
+    if (!g_animTrace) return;
+    uint32_t now = millis();
+    if (now - g_tracePollMs < 20) return;          // the snapshot is 200 Hz anyway
+    g_tracePollMs = now;
+
+    Snapshot s = SharedState::read();
+    if (s.animEventSeq == g_traceSeq) return;
+
+    Serial.print("\r\x1b[K");                      // clear the prompt line
+    uint32_t pending = s.animEventSeq - g_traceSeq;
+    if (pending > ANIM_LOG_LEN) {
+        Serial.printf("(%lu step changes missed)\r\n",
+                      (unsigned long)(pending - ANIM_LOG_LEN));
+        g_traceSeq = s.animEventSeq - ANIM_LOG_LEN;
+    }
+    for (; g_traceSeq != s.animEventSeq; g_traceSeq++) {
+        printEvent(s.animEvents[g_traceSeq % ANIM_LOG_LEN], s.animSteps);
+    }
+    printPrompt();                                 // restore anything typed
+    for (uint8_t i = 0; i < g_len; i++) Serial.print(g_line[i]);
+}
+
+void Console::cmdAnim(int argc, char** argv) {
+    if (argc >= 3 && strcasecmp(argv[1], "trace") == 0) {
+        g_animTrace = (strcasecmp(argv[2], "on") == 0);
+        g_traceSeq  = SharedState::read().animEventSeq;   // only new changes
+        Serial.println(g_animTrace
+            ? "anim trace on - every step change prints here; 'anim trace off' to stop"
+            : "anim trace off");
+        return;
+    }
+    if (argc >= 2) { Serial.println("usage: anim  |  anim trace on|off"); return; }
+
     Snapshot s = SharedState::read();
     // System state first: nothing below matters if the machine is not in an
     // operating state, and that is the usual reason for "no motion".
@@ -800,9 +951,14 @@ void Console::cmdAnim() {
             Serial.printf(" %u=%s", p->stationId, p->name);
         }
         Serial.println();
-    } else {
-        Serial.printf("program   : step %u/%u\r\n",
-                      s.animStep + 1, s.animSteps);
+    } else if (!s.animStepRunning) {
+        Serial.printf("program   : not running - starts at step 1/%u %s when the show runs\r\n",
+                      s.animSteps, stepLabel(0));
+    } else if (const AnimStep* st = progStep(s.animStep)) {
+        Serial.printf("step      : %u/%u %s - %.1f s in\r\n", s.animStep + 1,
+                      s.animSteps, stepLabel(s.animStep), s.animStepElapsedMs * 0.001f);
+        printStepCommands(*st, s.animIntensity);
+        printStepWait(*st, s);
     }
     Serial.printf("show      : %s intensity %u%%%s\r\n",
                   animStateName(s.animState), s.animIntensity,
@@ -821,6 +977,15 @@ void Console::cmdAnim() {
     for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
         Serial.printf("servo %u   : target %.1f deg, at %.1f deg\r\n",
                       v + 3, s.servoTarget[v], s.servoActual[v]);
+    }
+
+    // Recent history, oldest first - enough to see the last cycle or two.
+    uint32_t n = min(s.animEventSeq, (uint32_t)ANIM_LOG_LEN);
+    if (n == 0) return;
+    Serial.printf("recent    : (live with 'anim trace on')\r\n");
+    for (uint32_t q = s.animEventSeq - n; q != s.animEventSeq; q++) {
+        Serial.print("  ");
+        printEvent(s.animEvents[q % ANIM_LOG_LEN], s.animSteps);
     }
 }
 
