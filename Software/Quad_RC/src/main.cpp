@@ -380,6 +380,11 @@ void loop1() {
     s.animIntensity = show.intensity;
     s.animStep      = AnimationEngine::stepIndex();
     s.animSteps     = AnimationEngine::stepCount();
+    s.animStepRunning   = AnimationEngine::stepRunning();
+    s.animStepElapsedMs = nowMs - AnimationEngine::stepStartMs();
+    s.animStepTimeoutMs = (int32_t)(AnimationEngine::stepDeadlineMs() - nowMs);
+    s.animEventSeq      = AnimationEngine::eventSeq();
+    for (uint8_t i = 0; i < ANIM_LOG_LEN; i++) s.animEvents[i] = AnimationEngine::event(i);
     s.animRxFrames  = show.rxFrames;
     s.animCrcErrors = show.crcErrors;
     s.animSeqGaps   = show.seqGaps;

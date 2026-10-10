@@ -27,7 +27,8 @@ private:
     static void cmdJog(int argc, char** argv);
     static void cmdMot();
     static void cmdEnc();
-    static void cmdAnim();
+    static void cmdAnim(int argc, char** argv);
+    static void pollAnimTrace();   // prints program transitions when tracing
     static void cmdSim(int argc, char** argv);
     static void cmdPreset(int argc, char** argv);
 

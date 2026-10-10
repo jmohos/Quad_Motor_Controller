@@ -21,7 +21,7 @@
 //  Show intensity (0-200 %, from the animation controller) scales SPEED only:
 //  targets are always reached, the figure just moves slower or faster. Dwell
 //  durations are deliberately unscaled so a show can slow the motion without
-//  stretching the pauses.
+//  stretching the pauses. A motor marked fixedSpeed opts out of the scaling.
 // =============================================================================
 #include <Arduino.h>
 #include "../board/Board.h"
@@ -31,6 +31,8 @@ enum class AnimAct : uint8_t {
     POSITION,    // move to an absolute angle
     VELOCITY,    // spin at deg/s
     STOP,        // actively hold zero speed
+    DUTY,        // open-loop drive at deg[] percent, -100..+100 - needs no
+                 // encoder, e.g. an actuator that stops on its own limits
 };
 
 // Servos (motors 3/4) are position-only by nature and hold whatever they
@@ -41,10 +43,16 @@ enum class ServoAct : uint8_t {
 };
 
 struct AnimStep {
+    // Optional short name, shown by the 'anim' console command, the step
+    // trace and the Home screen, so a debug session reads as choreography.
+    // Keep it under ~14 characters to fit the screen.
+    const char* label;
+
     // High-power motors 1/2
     AnimAct  act[Board::NUM_MOTORS];
     float    deg[Board::NUM_MOTORS];        // POSITION: absolute degrees
                                             // VELOCITY: deg/s
+                                            // DUTY: percent, -100..+100
     float    speed[Board::NUM_MOTORS];      // POSITION traverse deg/s @100%;
                                             // 0 = use the motor's traversevel
 
@@ -56,6 +64,22 @@ struct AnimStep {
     uint32_t durationMs;                    // 0 = advance when ALL commanded
                                             // channels have arrived, servos
                                             // included
+
+    // ---- optional: omit from a step to get the usual behaviour ----------
+
+    // true = this motor's speed ignores show intensity (runs at .speed as
+    // written), for a channel whose pace is fixed by the mechanism rather
+    // than the show.
+    bool     fixedSpeed[Board::NUM_MOTORS];
+
+    // Pass-point trigger, for an arrival step (durationMs = 0). When
+    // passMotor is 1 or 2, the step advances as soon as that motor passes
+    // passDeg on its way to its target, instead of waiting for every
+    // channel to arrive. The next step can keep it heading to the same
+    // target, so it never stops - this is how one axis's progress cues
+    // another mid-move. 0 = no trigger.
+    uint8_t  passMotor;
+    float    passDeg;
 };
 
 // Sentinel for a step that never advances on its own (continuous motion).
