@@ -7,11 +7,13 @@
 //  channels appear in every step, and each array is indexed by channel:
 //  [0] and [1] are motors 1/2, servo arrays are servos 3/4.
 //
-//      .act        motor 1/2: POSITION, VELOCITY, STOP, or NONE (leave it
-//                  alone - it follows its idle policy and goes limp)
+//      .act        motor 1/2: POSITION, VELOCITY, DUTY, STOP, or NONE (leave
+//                  it alone - it follows its idle policy and goes limp)
 //      .deg        POSITION: absolute output-shaft DEGREES (clamped to the
 //                  motor's travelmin..travelmax)
 //                  VELOCITY: deg/s
+//                  DUTY: open-loop percent, -100..+100 - no encoder needed,
+//                  and never waited on, so time the step (see Lion, below)
 //      .speed      POSITION only: traverse rate in deg/s at 100 % intensity.
 //                  0 = use that motor's configured traversevel
 //      .servoAct   servo 3/4: MOVE, or NONE to leave it holding its angle
@@ -22,6 +24,14 @@
 //                                     servos included
 //                     n             = hold for n milliseconds
 //                     ANIM_FOREVER  = never advance (continuous motion)
+//
+//  Optional - leave out of a step unless needed:
+//
+//      .label      short step name (first, if used) - shown by 'anim', the
+//                  'anim trace on' log and the Home screen
+//      .fixedSpeed motor 1/2: true = .speed ignores show intensity
+//      .passMotor  1 or 2: an arrival step ends as soon as that motor
+//      .passDeg    passes passDeg heading for its target (see Lion, below)
 //
 //  Channels are independent WITHIN a step and synchronised BY the step: the
 //  program does not move to the next beat until this one's end condition is
@@ -129,12 +139,123 @@ static const AnimStep kMeterSteps[] = {
 };
 
 // =============================================================================
+//  Station 8 - Lion Tesla Coil (Roboclaw)
+//  M1 coil lifter (wheelchair motor, quad encoder), homed to its limit
+//  switch at startup. M2 lion tilter is a linear actuator with NO encoder:
+//  it is driven open loop, full forward to lift and full reverse to lower,
+//  and cuts itself off at each end of travel - so its moves are timed, not
+//  measured. Servo 3 switches the strobe relay, servo 4 lifts the lion's
+//  mane; both sit at 0 (off / down) while homing or stopped via their
+//  startup angle.
+//
+//  The coil runs at kCoilDps in both directions, scaled by show intensity -
+//  the crowd drives it - and capped by m1.maxvel. The actuator always runs
+//  at full duty, whatever the intensity.
+//
+//  The program opens with the 10 s rest, so at power-up the actuator gets a
+//  full retract before anything moves - that is the tilter's "home".
+//
+//  TUNE on the figure: the coil height (output-shaft degrees from home) and
+//  the actuator's full-stroke time, with margin.
+// =============================================================================
+static constexpr float    kCoilTopDeg  = 1800.0f;             // coil raised
+static constexpr float    kCoilCueDeg  = kCoilTopDeg * 0.8f;  // lowering cue
+static constexpr float    kCoilDps     = 180.0f;              // deg/s @100 %, up and down
+static constexpr float    kTiltUp      = 100.0f;              // % duty, extend
+static constexpr float    kTiltDown    = -100.0f;             // % duty, retract
+static constexpr uint32_t kTiltTravelMs = 10000;              // full stroke + margin
+
+static const AnimStep kLionSteps[] = {
+    // Rest at home 10 s, actuator retracting (power-up: this homes it).
+    {   .label      = "rest",
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {0.0f, kTiltDown},
+        .speed      = {kCoilDps, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
+        .servoDeg   = {0.0f, 0.0f},          // strobes off, mane down
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = 10000,
+        .fixedSpeed = {false, true} },
+
+    // Activation: raise the coil; the lion stays down.
+    {   .label      = "coil rising",
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {kCoilTopDeg, kTiltDown},
+        .speed      = {kCoilDps, 0.0f},
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = 0,                     // until the coil arrives
+        .fixedSpeed = {false, true} },
+
+    // Coil up: tilt the lion, strobes on; the mane waits for the tilt.
+    {   .label      = "lion lifting",
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {kCoilTopDeg, kTiltUp},
+        .speed      = {kCoilDps, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {180.0f, 0.0f},        // strobes on
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = kTiltTravelMs,         // time for a full extend
+        .fixedSpeed = {false, true} },
+
+    // Lion fully tilted: the mane lifts, and the peak holds for 10 s.
+    {   .label      = "peak hold",
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {kCoilTopDeg, kTiltUp},
+        .speed      = {kCoilDps, 0.0f},
+        .servoAct   = {ServoAct::NONE, ServoAct::MOVE},
+        .servoDeg   = {0.0f, 180.0f},        // mane up
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = 10000,
+        .fixedSpeed = {false, true} },
+
+    // Deactivation: lower the coil; this step ends as it passes 80 % height.
+    {   .label      = "coil lowering",
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {0.0f, kTiltUp},
+        .speed      = {kCoilDps, 0.0f},
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = 0,
+        .fixedSpeed = {false, true},
+        .passMotor  = 1,
+        .passDeg    = kCoilCueDeg },
+
+    // Below 80 %: the coil keeps going without a stop; strobes off, mane
+    // down, lion retracts for a full stroke.
+    {   .label      = "lion lowering",
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {0.0f, kTiltDown},
+        .speed      = {kCoilDps, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = kTiltTravelMs,         // time for a full retract
+        .fixedSpeed = {false, true} },
+
+    // If the coil is still descending, wait for it; then the rest (step 1)
+    // starts with both at home.
+    {   .label      = "coil homing",
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {0.0f, kTiltDown},
+        .speed      = {kCoilDps, 0.0f},
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = 0,                     // until the coil arrives
+        .fixedSpeed = {false, true} },
+};
+
+// =============================================================================
 //  Registry - add a station by adding a row here.
 // =============================================================================
 static const StationProgram kPrograms[] = {
     {3, "Generator", 100, kGeneratorSteps, (uint8_t)(sizeof(kGeneratorSteps) / sizeof(AnimStep))},
     {6, "Robot",     100, kRobotSteps,     (uint8_t)(sizeof(kRobotSteps)     / sizeof(AnimStep))},
     {7, "Meter",     100, kMeterSteps,     (uint8_t)(sizeof(kMeterSteps)     / sizeof(AnimStep))},
+    {8, "Lion",      100, kLionSteps,      (uint8_t)(sizeof(kLionSteps)      / sizeof(AnimStep))},
 };
 
 const StationProgram* stations_find(uint8_t stationId) {
