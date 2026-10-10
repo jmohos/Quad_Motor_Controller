@@ -193,6 +193,9 @@ void Bts7960Channel::update(float dt) {
 
         case ChannelMode::POSITION: {
             float trav = (_traverseOverride > 0.0f) ? _traverseOverride : ms.traverseVelDps;
+            // The clamp below caps at maxvel; the PID must know its true
+            // ceiling or its anti-windup thinks it has headroom it hasn't.
+            if (ms.maxVelDps > 0.0f) trav = min(trav, ms.maxVelDps);
             _posPid.setGains(ms.posKp, ms.posKi, ms.posKd);
             _posPid.setOutputLimit(trav);
             cmdDps = _posPid.update(_target - _posDeg, dt);
