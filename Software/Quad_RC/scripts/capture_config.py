@@ -21,7 +21,7 @@ import time
 
 # Station programs defined in src/animation/Stations.cpp. A station not listed
 # here is captured as station_<id>.cfg until it gets a name.
-STATION_NAMES = {3: "generator", 6: "robot", 7: "meter", 8: "lion"}
+STATION_NAMES = {3: "light_rotator", 6: "robot", 7: "meter", 8: "lion"}
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CFG_LINE = re.compile(r"^([a-z][a-z0-9]*\.?[a-z0-9]*)\s*=\s*(\S+)")
@@ -64,7 +64,7 @@ def parse_ver(text):
 def render(values, ver, name, note):
     vals = dict(values)
     station = vals.get("station", "?")
-    title = f"Station {station}" + (f" ({name})" if name else "")
+    title = f"Station {station}" + (f" ({name.replace('_', ' ')})" if name else "")
     out = [
         f"# {title} - captured configuration",
         f"# Captured {datetime.date.today().isoformat()} from firmware {ver}",
