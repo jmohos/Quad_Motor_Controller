@@ -1,0 +1,35 @@
+# Station configurations
+
+Every board runs the same firmware; what makes it a particular station is the
+settings in its flash. This folder keeps a copy of each station's settings, so
+a board can be rebuilt, replaced or reflashed without re-deriving a
+bench-tuned setup.
+
+Each `.cfg` file is a list of console commands. To restore a board, open the
+console, paste the whole file, check `cfg show`, then `cfg save` and
+`reboot` (motor and encoder types take effect at boot). Lines starting with
+`#` are ignored by the console.
+
+## Capturing a station
+
+Close any open serial monitor first (it holds the port), then:
+
+```
+python scripts/capture_config.py COM8 --note "what this build is"
+```
+
+This reads `ver` and `cfg show` from the board and writes
+`configs/station_<id>_<name>.cfg`. If the port can't be freed, save the
+console output of `ver` and `cfg show` to a text file and use
+`--from that_file.txt` instead.
+
+Re-capture after any bench tuning session, and commit the file.
+
+## Stations
+
+| Station | Name      | File                                         | Status |
+|---------|-----------|----------------------------------------------|--------|
+| 3       | Generator | [station_3_generator.cfg](station_3_generator.cfg) | captured 2026-10-14 |
+| 6       | Robot     | —                                            | not captured |
+| 7       | Meter     | —                                            | not captured |
+| 8       | Lion      | —                                            | not captured |
