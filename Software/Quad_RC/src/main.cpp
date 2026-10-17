@@ -141,6 +141,11 @@ static constexpr uint32_t kRehomeWindowMs   = 60000;
 static constexpr uint8_t  kRehomeMaxPerWindow = 3;
 
 static void handleUnexpectedEndstop(uint8_t m, uint32_t nowMs) {
+    // Resting on the switch is expected here, so it is not a strike: the
+    // encoder keeps its reference and the interlock below lets the axis
+    // drive back off.
+    if ((EndstopHitPolicy)Settings::d.endstopHitPolicy == EndstopHitPolicy::REST) return;
+
     if (g_endstopHits[m] < 0xFFFF) g_endstopHits[m]++;
 
     switch ((EndstopHitPolicy)Settings::d.endstopHitPolicy) {

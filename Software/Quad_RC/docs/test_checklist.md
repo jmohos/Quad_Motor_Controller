@@ -52,7 +52,7 @@ The important section. Each row is a protection that must be seen to work.
 | 4.1 | Unplug the Roboclaw serial while jogging           | `RCLAW COMM` within ~0.3 s, FAULT state, E-stop line low, motors stop. Replug, `fault ack` recovers |
 | 4.2 | Ground the Roboclaw E-stop input while running     | `RCLAW ESTOP`, motion stops                                                                         |
 | 4.3 | Disconnect an encoder, then command velocity       | `MOTOR RUNAWAY` within ~3 s; `faults` names the reason and shows commanded vs measured              |
-| 4.4 | Press an endstop on a **homed** axis during a show | Behaviour matches `endstophit`: re-home, fault, or count and continue                               |
+| 4.4 | Press an endstop on a **homed** axis during a show | Behaviour matches `endstophit`: re-home, fault, count and continue, or (`rest`) ignore it with reverse motion still free                         |
 | 4.5 | `fault raise 1` then `fault ack`                   | Refused while active; succeeds after `fault clear 1`                                                |
 | 4.6 | `fault raise 6` (an event fault) then `fault ack`  | Succeeds immediately — event faults clear on acknowledgement                                        |
 | 4.7 | `hang` on the console                              | Board resets within ~2 s and comes back with the E-stop line low                                    |

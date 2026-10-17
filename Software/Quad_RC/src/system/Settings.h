@@ -29,6 +29,9 @@ enum class EndstopHitPolicy : uint8_t {
     REHOME = 0,   // re-establish zero and carry on - unattended recovery
     FAULT  = 1,   // stop everything until an operator acknowledges
     WARN   = 2,   // count it and keep running on the existing reference
+    REST   = 3,   // switch is an acceptable resting stop (e.g. a heavy load
+                  // sagging onto it): not a strike - no count, no re-zero;
+                  // the interlock still allows motion back off the switch
 };
 
 struct MotorSettings {

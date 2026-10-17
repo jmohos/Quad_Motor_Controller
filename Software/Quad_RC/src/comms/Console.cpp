@@ -32,7 +32,7 @@ const char* kEndstopTypeNames[] = {"none", "switch"};
 const char* kHomeDirNames[]     = {"cw", "ccw"};
 const char* kJogModeNames[]     = {"duty", "vel", "pos"};
 const char* kIdleNames[]        = {"coast", "hold"};
-const char* kEndstopHitNames[]  = {"rehome", "fault", "warn"};
+const char* kEndstopHitNames[]  = {"rehome", "fault", "warn", "rest"};
 const char* kServoTypeNames[]   = {"servo", "none"};
 const char* kBoolNames[]        = {"off", "on"};
 
@@ -196,7 +196,7 @@ void Console::buildFieldTable() {
              "   # RC: packet serial address",
              "   # BTS: unused - no roboclaw configured");
     addField("", "autorun", Field::EN, &Settings::d.autoRun, kBoolNames, 2);
-    addField("", "endstophit", Field::EN, &Settings::d.endstopHitPolicy, kEndstopHitNames, 3);
+    addField("", "endstophit", Field::EN, &Settings::d.endstopHitPolicy, kEndstopHitNames, 4);
 
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         char pre[4];
@@ -446,7 +446,7 @@ void Console::cmdStatus() {
             if (s.endstopHits[m]) {
                 Serial.printf(" | %u unexpected strike%s (policy: %s)",
                               s.endstopHits[m], s.endstopHits[m] == 1 ? "" : "s",
-                              kEndstopHitNames[Settings::d.endstopHitPolicy < 3
+                              kEndstopHitNames[Settings::d.endstopHitPolicy < 4
                                                ? Settings::d.endstopHitPolicy : 0]);
             }
             Serial.println();
