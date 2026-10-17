@@ -55,8 +55,10 @@ def parse_show(text):
 
 
 def parse_ver(text):
+    # The banner/ver line: "<name> v<digits>...". A setting such as
+    # "m1.jog = vel" must not pass for it.
     for line in text.splitlines():
-        if " v" in line and not line.startswith(">"):
+        if re.search(r"\sv\d", line) and "=" not in line:
             return line.strip()
     return "unknown"
 
