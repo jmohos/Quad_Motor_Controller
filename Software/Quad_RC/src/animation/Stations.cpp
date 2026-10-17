@@ -144,9 +144,10 @@ static const AnimStep kMeterSteps[] = {
 //  switch at startup. M2 lion tilter is a linear actuator with NO encoder:
 //  it is driven open loop, full forward to lift and full reverse to lower,
 //  and cuts itself off at each end of travel - so its moves are timed, not
-//  measured. Servo 3 switches the strobe relay, servo 4 lifts the lion's
-//  mane; both sit at 0 (off / down) while homing or stopped via their
-//  startup angle.
+//  measured. Servos 3 and 4 feed RC-receiver-style switches: ON (1900 us)
+//  during "peak hold" only, OFF (1250 us) in every other step. While homing
+//  or stopped they sit at their startup angle instead, so set s3.startup and
+//  s4.startup to 45 (OFF) on this station.
 //
 //  The coil runs at kCoilDps in both directions, scaled by show intensity -
 //  the crowd drives it - and capped by m1.maxvel. The actuator always runs
@@ -165,6 +166,14 @@ static constexpr float    kTiltUp      = 100.0f;              // % duty, extend
 static constexpr float    kTiltDown    = -100.0f;             // % duty, retract
 static constexpr uint32_t kTiltTravelMs = 10000;              // full stroke + margin
 
+// Servo angle maps 0..180 deg onto 1000..2000 us (us = 1000 + deg * 1000/180),
+// and is written in whole degrees, so pick angles that land on the pulse
+// wanted. The slew is fast enough to step straight between them rather than
+// sweep through the receiver's switching threshold.
+static constexpr float    kSwitchOff   = 45.0f;               // 1250 us
+static constexpr float    kSwitchOn    = 162.0f;              // 1900 us
+static constexpr float    kSwitchSlew  = 9000.0f;             // deg/s @100 %
+
 static const AnimStep kLionSteps[] = {
     // Rest at home 10 s, actuator retracting (power-up: this homes it).
     {   .label      = "rest",
@@ -172,8 +181,8 @@ static const AnimStep kLionSteps[] = {
         .deg        = {0.0f, kTiltDown},
         .speed      = {kCoilDps, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
-        .servoDeg   = {0.0f, 0.0f},          // strobes off, mane down
-        .servoSpeed = {0.0f, 0.0f},
+        .servoDeg   = {kSwitchOff, kSwitchOff},
+        .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = 10000,
         .fixedSpeed = {false, true} },
 
@@ -182,31 +191,31 @@ static const AnimStep kLionSteps[] = {
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
         .deg        = {kCoilTopDeg, kTiltDown},
         .speed      = {kCoilDps, 0.0f},
-        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
-        .servoDeg   = {0.0f, 0.0f},
-        .servoSpeed = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
+        .servoDeg   = {kSwitchOff, kSwitchOff},
+        .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = 0,                     // until the coil arrives
         .fixedSpeed = {false, true} },
 
-    // Coil up: tilt the lion, strobes on; the mane waits for the tilt.
+    // Coil up: tilt the lion.
     {   .label      = "lion lifting",
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
         .deg        = {kCoilTopDeg, kTiltUp},
         .speed      = {kCoilDps, 0.0f},
-        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
-        .servoDeg   = {180.0f, 0.0f},        // strobes on
-        .servoSpeed = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
+        .servoDeg   = {kSwitchOff, kSwitchOff},
+        .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = kTiltTravelMs,         // time for a full extend
         .fixedSpeed = {false, true} },
 
-    // Lion fully tilted: the mane lifts, and the peak holds for 10 s.
+    // Lion fully tilted: both RC switches on, and the peak holds for 10 s.
     {   .label      = "peak hold",
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
         .deg        = {kCoilTopDeg, kTiltUp},
         .speed      = {kCoilDps, 0.0f},
-        .servoAct   = {ServoAct::NONE, ServoAct::MOVE},
-        .servoDeg   = {0.0f, 180.0f},        // mane up
-        .servoSpeed = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
+        .servoDeg   = {kSwitchOn, kSwitchOn},
+        .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = 10000,
         .fixedSpeed = {false, true} },
 
@@ -215,23 +224,23 @@ static const AnimStep kLionSteps[] = {
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
         .deg        = {0.0f, kTiltUp},
         .speed      = {kCoilDps, 0.0f},
-        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
-        .servoDeg   = {0.0f, 0.0f},
-        .servoSpeed = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
+        .servoDeg   = {kSwitchOff, kSwitchOff},
+        .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = 0,
         .fixedSpeed = {false, true},
         .passMotor  = 1,
         .passDeg    = kCoilCueDeg },
 
-    // Below 80 %: the coil keeps going without a stop; strobes off, mane
-    // down, lion retracts for a full stroke.
+    // Below 80 %: the coil keeps going without a stop; the lion retracts
+    // for a full stroke.
     {   .label      = "lion lowering",
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
         .deg        = {0.0f, kTiltDown},
         .speed      = {kCoilDps, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
-        .servoDeg   = {0.0f, 0.0f},
-        .servoSpeed = {0.0f, 0.0f},
+        .servoDeg   = {kSwitchOff, kSwitchOff},
+        .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = kTiltTravelMs,         // time for a full retract
         .fixedSpeed = {false, true} },
 
@@ -241,9 +250,9 @@ static const AnimStep kLionSteps[] = {
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
         .deg        = {0.0f, kTiltDown},
         .speed      = {kCoilDps, 0.0f},
-        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
-        .servoDeg   = {0.0f, 0.0f},
-        .servoSpeed = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
+        .servoDeg   = {kSwitchOff, kSwitchOff},
+        .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = 0,                     // until the coil arrives
         .fixedSpeed = {false, true} },
 };
