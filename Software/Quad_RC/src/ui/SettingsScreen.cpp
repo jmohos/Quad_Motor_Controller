@@ -35,7 +35,7 @@ struct Item {
 const char* kOnOff[]    = {"off", "on"};
 const char* kJog[]      = {"duty", "vel", "pos"};
 const char* kIdle[]     = {"coast", "hold"};
-const char* kHitPolicy[]= {"rehome", "fault", "warn"};
+const char* kHitPolicy[]= {"rehome", "fault", "warn", "rest"};
 const char* kServoType[]= {"servo", "none"};
 
 // Actions are flagged by a null pointer plus a code in nNames.
@@ -56,7 +56,7 @@ void buildStation() {
     g_nItems = 0;
     add("station",  ITEM_U8,   &Settings::d.stationId, nullptr, 0, 1, 1, 254);
     add("autorun",  ITEM_ENUM, &Settings::d.autoRun, kOnOff, 2);
-    add("endstop",  ITEM_ENUM, &Settings::d.endstopHitPolicy, kHitPolicy, 3);
+    add("endstop",  ITEM_ENUM, &Settings::d.endstopHitPolicy, kHitPolicy, 4);
     add("re-home",  ITEM_ACTION, nullptr, nullptr, ACT_HOME);
     add("reload",   ITEM_ACTION, nullptr, nullptr, ACT_RELOAD);
     add("SAVE",     ITEM_ACTION, nullptr, nullptr, ACT_SAVE);

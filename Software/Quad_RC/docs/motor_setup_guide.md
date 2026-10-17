@@ -679,6 +679,7 @@ What happens next is configurable:
 cfg set endstophit rehome    (default) re-establish zero and carry on
 cfg set endstophit fault     stop everything until an operator acknowledges
 cfg set endstophit warn      count it and keep running on the old reference
+cfg set endstophit rest      the switch is an acceptable resting stop - ignore it
 ```
 
 `rehome` is the right choice for an unattended float: the station repairs
@@ -692,6 +693,12 @@ Use `fault` on the bench when you want any unexpected contact to stop
 everything for inspection. `warn` keeps running on a reference the firmware
 knows may be wrong, so a figure could drive to incorrect positions — only
 choose it if a wrong position is harmless.
+
+Use `rest` when the mechanism can legitimately settle onto its switch — for
+example a heavy mass on an actuator that sags into the limit while idle or
+coasting. Contact is not counted as a strike, the encoder count is left
+alone (no re-zero), and nothing faults. The interlock still refuses motion
+further into the switch, and motion back off it proceeds normally.
 
 **What the Roboclaw does independently:** with S4/S5 set to
 `Motor n Limit(Rev)`, it stops that motor when the switch is made *while
@@ -843,7 +850,7 @@ m1.idle         = coast      # BTS: coast still BRAKES - driver enables are not 
 | `station`          | 1–254                   | both            | AnimCom RS485 station ID; selects the animation program                                                                    |
 | `rcaddr`           | 128 default             | **roboclaw**    | Roboclaw packet-serial address                                                                                             |
 | `autorun`          | off, on                 | both            | off = stay as last commanded when the master is silent; on = perform locally                                               |
-| `endstophit`       | rehome, fault, warn     | both            | what to do when a homed axis strikes its switch                                                                            |
+| `endstophit`       | rehome, fault, warn, rest | both            | what to do when a homed axis strikes its switch                                                                            |
 | `mN.type`          | roboclaw, bts7960, none | both            | drive electronics, or `none` if no motor is fitted                                                                         |
 | `mN.encoder`       | quad, as5600, none      | both            | feedback source — `quad` is read via the Roboclaw, `as5600` via the Pico's I²C                                             |
 | `mN.endstop`       | none, switch            | both            | homing/limit switch fitted                                                                                                 |
