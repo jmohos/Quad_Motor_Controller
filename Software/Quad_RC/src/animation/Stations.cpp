@@ -145,7 +145,7 @@ static const AnimStep kMeterSteps[] = {
 //  it is driven open loop, full forward to lift and full reverse to lower,
 //  and cuts itself off at each end of travel - so its moves are timed, not
 //  measured. Servos 3 and 4 feed RC-receiver-style switches: ON (1900 us)
-//  during "peak hold" only, OFF (1250 us) in every other step. While homing
+//  during lion lift and hold, OFF (1250 us) in every other step. While homing
 //  or stopped they sit at their startup angle instead, so set s3.startup and
 //  s4.startup to 45 (OFF) on this station.
 //
@@ -159,7 +159,7 @@ static const AnimStep kMeterSteps[] = {
 //  TUNE on the figure: the coil height (output-shaft degrees from home) and
 //  the actuator's full-stroke time, with margin.
 // =============================================================================
-static constexpr float    kCoilTopDeg  = 1800.0f;             // coil raised
+static constexpr float    kCoilTopDeg  = 2800.0f;             // coil raised
 static constexpr float    kCoilCueDeg  = kCoilTopDeg * 0.8f;  // lowering cue
 static constexpr float    kCoilDps     = 180.0f;              // deg/s @100 %, up and down
 static constexpr float    kTiltUp      = 100.0f;              // % duty, extend
@@ -203,7 +203,7 @@ static const AnimStep kLionSteps[] = {
         .deg        = {kCoilTopDeg, kTiltUp},
         .speed      = {kCoilDps, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
-        .servoDeg   = {kSwitchOff, kSwitchOff},
+        .servoDeg   = {kSwitchOn, kSwitchOn},
         .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = kTiltTravelMs,         // time for a full extend
         .fixedSpeed = {false, true} },
