@@ -30,6 +30,7 @@ Re-capture after any bench tuning session, and commit the file.
 | Station | Name      | File                                         | Status |
 |---------|-----------|----------------------------------------------|--------|
 | 3       | Light Rotator | [station_3_light_rotator.cfg](station_3_light_rotator.cfg) | captured 2026-10-14 |
+| 4       | Crane     | —                                            | not captured |
 | 6       | Robot     | —                                            | not captured |
 | 7       | Meter     | —                                            | not captured |
 | 8       | Lion      | [station_8_lion.cfg](station_8_lion.cfg) | captured 2026-10-17 (BTS7960, garage door opener) |
