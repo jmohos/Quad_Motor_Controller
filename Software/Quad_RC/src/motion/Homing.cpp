@@ -111,6 +111,14 @@ void Homing::update(float dt) {
             ch->stop();
             _settleS[m] += dt;
             if (_settleS[m] >= kSettleTimeS) {
+                if (ms.homeOffsetDeg <= 0.0f) {
+                    // No offset: the axis rests on its switch, and zero is
+                    // right here (pair with endstophit rest).
+                    ch->zeroHere(0.0f);
+                    _homed[m] = true;
+                    _phase[m] = HomePhase::DONE;
+                    break;
+                }
                 // Record where the switch made, once the mechanism is still.
                 _tripPos[m] = ch->positionDeg();
                 _phase[m] = HomePhase::OFFSET;

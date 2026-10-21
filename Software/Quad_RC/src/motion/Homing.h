@@ -9,6 +9,11 @@
 //  switch. Valid motion afterwards is travelMinDeg..travelMaxDeg, and the
 //  Roboclaw S4/S5 Limit(Rev) provisioning is the hardware backstop.
 //
+//  homeOffsetDeg = 0 skips the back-off: zero is where the axis settled ON
+//  the switch, for a mechanism whose home is resting against its sensor.
+//  Pair it with endstophit rest, or the first tick on the switch counts as
+//  an unexpected strike.
+//
 //  Per-motor phases:
 //    RELEASE  - switch already pressed at start: move away until it opens
 //    SEEK     - creep toward the switch until it trips

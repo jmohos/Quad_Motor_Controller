@@ -281,6 +281,12 @@ never re-trigger it. Set `homeoffset` comfortably larger than the distance
 your switch needs to release (5–10° is typical); homing keeps moving until
 the switch actually releases even if the offset is set too small.
 
+`homeoffset 0` skips the back-off: the axis stops on the switch and zeroes
+there. Use it where home is the mechanism resting against its sensor (the
+crane's anvil on the magnet), and set `endstophit rest` so sitting on the
+switch is not counted as a strike. The switch still blocks motion further
+toward it.
+
 Homing (requires `endstop switch`). **These three are coupled:**
 `hometimeout` covers the whole sequence, so it must outlast the worst-case
 seek — roughly `homedist / homespeed`, plus margin. Lowering `homespeed`
@@ -586,13 +592,13 @@ adding a station is a table entry, not new code. Currently defined:
 | Station | Name      | Motion                                                                |
 |---------|-----------|-----------------------------------------------------------------------|
 | 3       | Generator | both motors rotate continuously at 60 deg/s                           |
+| 4       | Crane     | winch (M1) homes anvil-up to the magnet switch, then lowers the anvil 1800°; rests 10 s; knife switch (S3, 270° servo) on, 5 s; anvil lifts to 0°, holds 10 s; switch off, 5 s; repeat |
 | 6       | Robot     | both motors sweep 0 → 180° with a 1 s hold at each end, servos mirror |
 | 7       | Meter     | motor 1 sweeps to 180°, holds 2 s, returns to 0°, holds 1.5 s         |
 | 8       | Lion      | rests 10 s with the lion actuator (M2, open loop, no encoder) retracting; coil (M1) rises, then the lion extends on a timer with strobes (S3) on; mane (S4) lifts once tilted; holds 10 s; coil lowers, and at 80 % height effects go off and the lion retracts |
 
 How a program is written — **all four channels in every step**. Each field
 is an array indexed by channel: `[0]`/`[1]` are motors 1/2, and the servo
-| 4       | Crane     | winch (M1) homes anvil-up to the magnet switch, then lowers the anvil 1800°; rests 10 s; knife switch (S3, 270° servo) on, 5 s; anvil lifts to 0°, holds 10 s; switch off, 5 s; repeat |
 arrays are servos 3/4.
 
 ```
@@ -875,7 +881,7 @@ m1.idle         = coast      # BTS: coast still BRAKES - driver enables are not 
 | `mN.homespeed`     | deg/s                   | both            | homing creep speed                                                                                                         |
 | `mN.hometimeout`   | s                       | both            | homing abort limit                                                                                                         |
 | `mN.homedist`      | deg                     | both            | homing travel abort limit                                                                                                  |
-| `mN.homeoffset`    | deg                     | both            | advance this far off the switch after tripping; that point becomes 0°                                                      |
+| `mN.homeoffset`    | deg                     | both            | advance this far off the switch after tripping; that point becomes 0°. 0 = zero on the switch (needs `endstophit rest`)                                                    |
 | `sN.min/max`       | deg                     | both            | servo command clamp (s3, s4)                                                                                               |
 | `sN.startup`       | deg                     | both            | servo startup position                                                                                                     |
 | `sN.slew`          | deg/s                   | both            | servo max slew rate                                                                                                        |
