@@ -173,6 +173,12 @@ static void warnHomingConsistency(const char* key) {
                       m + 1, ms.homeTimeoutS, ms.homeDistanceLimitDeg,
                       ms.homeSpeedDps, needS);
     }
+    if (ms.endstopType == (uint8_t)EndstopType::LIMIT_SWITCH &&
+        ms.homeOffsetDeg <= 0.0f &&
+        Settings::d.endstopHitPolicy != (uint8_t)EndstopHitPolicy::REST) {
+        Serial.printf("  warning: m%u.homeoffset 0 homes ONTO the switch - set endstophit rest,"
+                      " or resting there counts as a strike\r\n", m + 1);
+    }
 }
 
 // Print active fault bits by name. Operators should never have to decode a

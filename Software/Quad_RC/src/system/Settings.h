@@ -59,7 +59,9 @@ struct MotorSettings {
                                    // this far back off it - THAT point becomes
                                    // 0 deg, so commanding 0 never re-touches
                                    // the switch. Must exceed the switch's
-                                   // release distance.
+                                   // release distance. 0 = no back-off:
+                                   // zero ON the switch (needs endstophit
+                                   // rest).
 
     // Rotation calibration. Counts per OUTPUT-shaft rev = countsPerRev x gearRatio.
     //   countsPerRev: encoder counts per MOTOR shaft rev = encoder PPR x 4 edges
