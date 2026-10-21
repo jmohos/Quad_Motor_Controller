@@ -592,6 +592,7 @@ adding a station is a table entry, not new code. Currently defined:
 
 How a program is written — **all four channels in every step**. Each field
 is an array indexed by channel: `[0]`/`[1]` are motors 1/2, and the servo
+| 4       | Crane     | winch (M1) homes anvil-up to the magnet switch, then lowers the anvil 1800°; rests 10 s; knife switch (S3, 270° servo) on, 5 s; anvil lifts to 0°, holds 10 s; switch off, 5 s; repeat |
 arrays are servos 3/4.
 
 ```

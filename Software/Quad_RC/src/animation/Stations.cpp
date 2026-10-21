@@ -58,6 +58,91 @@ static const AnimStep kGeneratorSteps[] = {
 };
 
 // =============================================================================
+//  Station 4 - Magnet Crane
+//  M1 is the winch inside the crane magnet (BTS7960, AS5600): its drum
+//  raises and lowers the cables to the anvil. Home is the anvil fully up -
+//  M1 homes in the lifting direction until the switch sees the anvil's
+//  magnet, so 0 deg is "anvil on the magnet" and positive degrees pay out
+//  cable. Set m1.homedir to the lifting direction, and m1.travelmax to at
+//  least kAnvilDownDeg.
+//
+//  S3 drives the penguin's knife switch. It is a 270 deg servo, and the
+//  firmware's servo angle spans 0..180 across the same 1000..2000 us, so
+//  real degrees are scaled by 180/270 below. 330 deg is past that servo's
+//  travel, so ON uses its full 270 deg. M2 and S4 are unused.
+//
+//  The program opens by lowering the anvil, so after homing (anvil up) it
+//  drops to the ground before the first 10 s rest - and that same step is
+//  the drop at the end of each cycle.
+// =============================================================================
+static constexpr float kAnvilUpDeg   = 0.0f;              // on the magnet (home)
+static constexpr float kAnvilDownDeg = 5.0f * 360.0f;     // on the ground
+
+static constexpr float kKnifeServoScale = 180.0f / 270.0f;      // real deg -> servo units
+static constexpr float kKnifeOff = 30.0f  * kKnifeServoScale;   // 30 deg real
+static constexpr float kKnifeOn  = 270.0f * kKnifeServoScale;   // full travel (330 unreachable)
+
+static const AnimStep kCraneSteps[] = {
+    // Magnet off: the anvil drops to the ground, the switch is open.
+    {   .label      = "anvil lowering",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kAnvilDownDeg, 0.0f},
+        .speed      = {0.0f, 0.0f},          // m1.traversevel
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kKnifeOff, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},          // s3.slew
+        .durationMs = 0 },                   // until the anvil lands
+
+    {   .label      = "rest",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kAnvilDownDeg, 0.0f},
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kKnifeOff, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = 10000 },
+
+    // The penguin throws the knife switch on.
+    {   .label      = "switch on",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kAnvilDownDeg, 0.0f},
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kKnifeOn, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = 5000 },
+
+    // Magnet energised: the anvil rises to the magnet.
+    {   .label      = "anvil lifting",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kAnvilUpDeg, 0.0f},
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kKnifeOn, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = 0 },                   // until it reaches the magnet
+
+    {   .label      = "anvil held",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kAnvilUpDeg, 0.0f},
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kKnifeOn, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = 10000 },
+
+    // The penguin opens the switch; the drop follows in step 1.
+    {   .label      = "switch off",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kAnvilUpDeg, 0.0f},
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kKnifeOff, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = 5000 },
+};
+
+// =============================================================================
 //  Station 6 - Robot
 //  Head (M1) and arms (M2) counter-rotate: one sweeps out while the other
 //  returns, and each servo follows its own motor. Every channel is
@@ -262,6 +347,7 @@ static const AnimStep kLionSteps[] = {
 // =============================================================================
 static const StationProgram kPrograms[] = {
     {3, "Generator", 100, kGeneratorSteps, (uint8_t)(sizeof(kGeneratorSteps) / sizeof(AnimStep))},
+    {4, "Crane",     100, kCraneSteps,     (uint8_t)(sizeof(kCraneSteps)     / sizeof(AnimStep))},
     {6, "Robot",     100, kRobotSteps,     (uint8_t)(sizeof(kRobotSteps)     / sizeof(AnimStep))},
     {7, "Meter",     100, kMeterSteps,     (uint8_t)(sizeof(kMeterSteps)     / sizeof(AnimStep))},
     {8, "Lion",      100, kLionSteps,      (uint8_t)(sizeof(kLionSteps)      / sizeof(AnimStep))},
