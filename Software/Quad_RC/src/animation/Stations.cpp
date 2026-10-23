@@ -69,77 +69,93 @@ static const AnimStep kGeneratorSteps[] = {
 //  S3 drives the penguin's knife switch. It is a 270 deg servo, and the
 //  firmware's servo angle spans 0..180 across the same 1000..2000 us, so
 //  real degrees are scaled by 180/270 below. 330 deg is past that servo's
-//  travel, so ON uses its full 270 deg. M2 and S4 are unused.
+//  travel, so ON uses its full 270 deg.
+//
+//  M2 (BTS7960, no encoder) is the same knife switch for a linear actuator
+//  build: it follows S3 step for step, full forward while the switch is ON
+//  and full reverse while it is OFF, open loop like the Lion's tilter. Wire
+//  whichever is fitted - the servo to S3 or the actuator to M2 - and both
+//  act together. If the actuator throws the wrong way, flip m2.invert. S4
+//  is unused.
 //
 //  The program opens by lowering the anvil, so after homing (anvil up) it
 //  drops to the ground before the first 10 s rest - and that same step is
 //  the drop at the end of each cycle.
 // =============================================================================
 static constexpr float kAnvilUpDeg   = 0.0f;              // on the magnet (home)
-static constexpr float kAnvilDownDeg = 5.0f * 360.0f;     // on the ground
+static constexpr float kAnvilDownDeg = 3.0f * 360.0f;     // on the ground
 
 static constexpr float kKnifeServoScale = 180.0f / 270.0f;      // real deg -> servo units
 static constexpr float kKnifeOff = 30.0f  * kKnifeServoScale;   // 30 deg real
 static constexpr float kKnifeOn  = 270.0f * kKnifeServoScale;   // full travel (330 unreachable)
 
+static constexpr float kKnifeDutyOn  = 100.0f;            // % duty, actuator extends
+static constexpr float kKnifeDutyOff = -100.0f;           // % duty, actuator retracts
+
 static const AnimStep kCraneSteps[] = {
     // Magnet off: the anvil drops to the ground, the switch is open.
     {   .label      = "anvil lowering",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kAnvilDownDeg, 0.0f},
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {kAnvilDownDeg, kKnifeDutyOff},
         .speed      = {0.0f, 0.0f},          // m1.traversevel
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kKnifeOff, 0.0f},
         .servoSpeed = {0.0f, 0.0f},          // s3.slew
-        .durationMs = 0 },                   // until the anvil lands
+        .durationMs = 0,                     // until the anvil lands
+        .fixedSpeed = {false, true} },
 
     {   .label      = "rest",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kAnvilDownDeg, 0.0f},
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {kAnvilDownDeg, kKnifeDutyOff},
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kKnifeOff, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 10000 },
+        .durationMs = 5000,
+        .fixedSpeed = {false, true} },
 
     // The penguin throws the knife switch on.
     {   .label      = "switch on",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kAnvilDownDeg, 0.0f},
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {kAnvilDownDeg, kKnifeDutyOn},
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kKnifeOn, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 5000 },
+        .durationMs = 5000,
+        .fixedSpeed = {false, true} },
 
     // Magnet energised: the anvil rises to the magnet.
     {   .label      = "anvil lifting",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kAnvilUpDeg, 0.0f},
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {kAnvilUpDeg, kKnifeDutyOn},
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kKnifeOn, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 0 },                   // until it reaches the magnet
+        .durationMs = 0,                     // until it reaches the magnet
+        .fixedSpeed = {false, true} },
 
     {   .label      = "anvil held",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kAnvilUpDeg, 0.0f},
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {kAnvilUpDeg, kKnifeDutyOn},
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kKnifeOn, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 10000 },
+        .durationMs = 5000,
+        .fixedSpeed = {false, true} },
 
     // The penguin opens the switch; the drop follows in step 1.
     {   .label      = "switch off",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kAnvilUpDeg, 0.0f},
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {kAnvilUpDeg, kKnifeDutyOff},
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kKnifeOff, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 5000 },
+        .durationMs = 5000,
+        .fixedSpeed = {false, true} },
 };
 
 // =============================================================================
