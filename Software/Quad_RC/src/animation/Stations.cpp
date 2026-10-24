@@ -159,6 +159,104 @@ static const AnimStep kCraneSteps[] = {
 };
 
 // =============================================================================
+//  Station 5 - Plant
+//  A plant growth experiment. M1 (BTS7960) slides a grow light along a
+//  track; S3 turns the potted plant side to side to follow it. Each end of
+//  the track has the light and plant facing each other: the light moves
+//  first, and the plant turns after it once it has arrived.
+//
+//  M1's encoder and endstop are still to be chosen, so the track end is a
+//  placeholder: TUNE kLightRightDeg to the real travel (output-shaft
+//  degrees from the left end), and keep m1.travelmax at or above it. The
+//  slide is paced to take kLightSlideMs at 100 % intensity.
+//
+//  The plant swings kPlantSwingDeg either side of centre. If it turns away
+//  from the light, swap kPlantLeft and kPlantRight. M2 and S4 are unused.
+// =============================================================================
+static constexpr float    kLightLeftDeg  = 0.0f;               // start end
+static constexpr float    kLightRightDeg = 1800.0f;            // TUNE: far end
+static constexpr uint32_t kLightSlideMs  = 10000;              // one end to the other
+static constexpr float    kLightDps      = (kLightRightDeg - kLightLeftDeg) /
+                                           (kLightSlideMs / 1000.0f);
+
+static constexpr float kPlantCentre   = 90.0f;
+static constexpr float kPlantSwingDeg = 45.0f;
+static constexpr float kPlantLeft     = kPlantCentre - kPlantSwingDeg;
+static constexpr float kPlantRight    = kPlantCentre + kPlantSwingDeg;
+static constexpr float kPlantDps      = 30.0f;                 // a slow turn, deg/s @100 %
+
+static const AnimStep kPlantSteps[] = {
+    // Both to the left end. On a repeat they are already there.
+    {   .label      = "to start",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kLightLeftDeg, 0.0f},
+        .speed      = {kLightDps, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kPlantLeft, 0.0f},
+        .servoSpeed = {kPlantDps, 0.0f},
+        .durationMs = 0 },
+
+    // Light and plant face each other at the left.
+    {   .label      = "facing left",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kLightLeftDeg, 0.0f},
+        .speed      = {kLightDps, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kPlantLeft, 0.0f},
+        .servoSpeed = {kPlantDps, 0.0f},
+        .durationMs = 5000 },
+
+    // The light slides to the right end; the plant stays put.
+    {   .label      = "light right",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kLightRightDeg, 0.0f},
+        .speed      = {kLightDps, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kPlantLeft, 0.0f},
+        .servoSpeed = {kPlantDps, 0.0f},
+        .durationMs = 0 },                   // until the light arrives
+
+    // The plant turns to follow it.
+    {   .label      = "plant right",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kLightRightDeg, 0.0f},
+        .speed      = {kLightDps, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kPlantRight, 0.0f},
+        .servoSpeed = {kPlantDps, 0.0f},
+        .durationMs = 0 },                   // until the plant arrives
+
+    {   .label      = "facing right",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kLightRightDeg, 0.0f},
+        .speed      = {kLightDps, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kPlantRight, 0.0f},
+        .servoSpeed = {kPlantDps, 0.0f},
+        .durationMs = 10000 },
+
+    // The light returns to the left end.
+    {   .label      = "light left",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kLightLeftDeg, 0.0f},
+        .speed      = {kLightDps, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kPlantRight, 0.0f},
+        .servoSpeed = {kPlantDps, 0.0f},
+        .durationMs = 0 },
+
+    // The plant turns back toward it; step 1 then finds both in place.
+    {   .label      = "plant left",
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
+        .deg        = {kLightLeftDeg, 0.0f},
+        .speed      = {kLightDps, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
+        .servoDeg   = {kPlantLeft, 0.0f},
+        .servoSpeed = {kPlantDps, 0.0f},
+        .durationMs = 0 },
+};
+
+// =============================================================================
 //  Station 6 - Robot
 //  Head (M1) and arms (M2) counter-rotate: one sweeps out while the other
 //  returns, and each servo follows its own motor. Every channel is
@@ -364,6 +462,7 @@ static const AnimStep kLionSteps[] = {
 static const StationProgram kPrograms[] = {
     {3, "Generator", 100, kGeneratorSteps, (uint8_t)(sizeof(kGeneratorSteps) / sizeof(AnimStep))},
     {4, "Crane",     100, kCraneSteps,     (uint8_t)(sizeof(kCraneSteps)     / sizeof(AnimStep))},
+    {5, "Plant",     100, kPlantSteps,     (uint8_t)(sizeof(kPlantSteps)     / sizeof(AnimStep))},
     {6, "Robot",     100, kRobotSteps,     (uint8_t)(sizeof(kRobotSteps)     / sizeof(AnimStep))},
     {7, "Meter",     100, kMeterSteps,     (uint8_t)(sizeof(kMeterSteps)     / sizeof(AnimStep))},
     {8, "Lion",      100, kLionSteps,      (uint8_t)(sizeof(kLionSteps)      / sizeof(AnimStep))},
