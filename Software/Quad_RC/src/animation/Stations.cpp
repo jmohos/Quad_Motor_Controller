@@ -180,10 +180,10 @@ static constexpr float    kLightDps      = (kLightRightDeg - kLightLeftDeg) /
                                            (kLightSlideMs / 1000.0f);
 
 static constexpr float kPlantCentre   = 90.0f;
-static constexpr float kPlantSwingDeg = 45.0f;
+static constexpr float kPlantSwingDeg = 60.0f;
 static constexpr float kPlantLeft     = kPlantCentre - kPlantSwingDeg;
 static constexpr float kPlantRight    = kPlantCentre + kPlantSwingDeg;
-static constexpr float kPlantDps      = 30.0f;                 // a slow turn, deg/s @100 %
+static constexpr float kPlantDps      = 35.0f;                 // a slow turn, deg/s @100 %
 
 static const AnimStep kPlantSteps[] = {
     // Both to the left end. On a repeat they are already there.
