@@ -328,6 +328,76 @@ void Console::printPrompt() {
     Serial.print("> ");
 }
 
+#ifdef SERVO_PULSE_MEASURE
+// ---------------------------------------------------------------------------
+// Debug build only (platformio.ini: -D SERVO_PULSE_MEASURE). Times a servo
+// output with no instrument: the pad's input buffer still sees the level
+// while the Servo library's PIO drives the pin, so we poll it and timestamp
+// the edges. Interrupts stay on (USB needs them), so a few us of jitter
+// shows up as the min..max spread. This is the Pico pin, before the 1k
+// series resistor - it proves the timing, not the trace or the connector.
+// ---------------------------------------------------------------------------
+static bool waitLevel(uint pin, bool level, uint32_t deadlineUs, uint32_t& atUs) {
+    while ((int32_t)(time_us_32() - deadlineUs) < 0) {
+        if (gpio_get(pin) == level) { atUs = time_us_32(); return true; }
+    }
+    return false;
+}
+
+static void cmdServoMeasure(int argc, char** argv) {
+    if (argc < 3 || strcasecmp(argv[1], "measure") != 0 ||
+        (strcasecmp(argv[2], "s3") != 0 && strcasecmp(argv[2], "s4") != 0)) {
+        Serial.println("usage: servo measure s3|s4");
+        return;
+    }
+    const uint8_t v   = (uint8_t)(argv[2][1] - '3');
+    const uint    pin = Board::SERVO[v];
+    if (Settings::d.servo[v].type != (uint8_t)ServoType::SERVO) {
+        Serial.printf("note: s%u.type is none - the pin is not driven, expect no pulses\r\n", v + 3);
+    }
+
+    // Sync to a rising edge, then time kCycles full periods.
+    static constexpr uint8_t kCycles = 5;
+    uint32_t t, rise, fall, next;
+    uint32_t deadline = time_us_32() + 100000;
+    if (!waitLevel(pin, false, deadline, t)) {
+        Serial.printf("s%u (GPIO%u): stuck HIGH for 100 ms - no pulses\r\n", v + 3, pin);
+        return;
+    }
+    if (!waitLevel(pin, true, deadline, rise)) {
+        Serial.printf("s%u (GPIO%u): stuck LOW for 100 ms - no pulses\r\n", v + 3, pin);
+        return;
+    }
+    uint32_t hiMin = UINT32_MAX, hiMax = 0, perMin = UINT32_MAX, perMax = 0;
+    uint64_t hiSum = 0, perSum = 0;
+    uint8_t  n = 0;
+    for (uint8_t i = 0; i < kCycles; i++) {
+        if (!waitLevel(pin, false, rise + 50000, fall)) break;
+        if (!waitLevel(pin, true,  rise + 50000, next)) break;
+        uint32_t hi = fall - rise, per = next - rise;
+        hiMin  = min(hiMin, hi);   hiMax  = max(hiMax, hi);   hiSum  += hi;
+        perMin = min(perMin, per); perMax = max(perMax, per); perSum += per;
+        n++;
+        rise = next;
+    }
+    if (n == 0) {
+        Serial.printf("s%u (GPIO%u): one pulse seen, but it did not repeat within 50 ms\r\n", v + 3, pin);
+        return;
+    }
+    uint32_t hiAvg = (uint32_t)(hiSum / n), perAvg = (uint32_t)(perSum / n);
+    Serial.printf("s%u (GPIO%u): high %lu us (%lu..%lu), period %lu us (%lu..%lu) = %.1f Hz, %u cycles\r\n",
+                  v + 3, pin, (unsigned long)hiAvg, (unsigned long)hiMin, (unsigned long)hiMax,
+                  (unsigned long)perAvg, (unsigned long)perMin, (unsigned long)perMax,
+                  1e6f / perAvg, n);
+
+    // What the firmware asked for: Servo.write() maps whole degrees 0..180
+    // onto 1000..2000 us.
+    long deg = lroundf(SharedState::read().servoActual[v]);
+    Serial.printf("  firmware angle %ld deg -> expected %ld us, period 20000 us (50 Hz)\r\n",
+                  deg, map(constrain(deg, 0L, 180L), 0L, 180L, 1000L, 2000L));
+}
+#endif
+
 void Console::handleLine(char* line) {
     // Strip '#' comments so an annotated configuration block can be pasted
     // straight from the setup guide without each comment line coming back
@@ -371,6 +441,9 @@ void Console::handleLine(char* line) {
         else Serial.println("usage: manual on|off");
     }
     else if (strcasecmp(argv[0], "sim")    == 0) cmdSim(argc, argv);
+#ifdef SERVO_PULSE_MEASURE
+    else if (strcasecmp(argv[0], "servo")  == 0) cmdServoMeasure(argc, argv);
+#endif
     else if (strcasecmp(argv[0], "anim")   == 0) cmdAnim(argc, argv);
     else if (strcasecmp(argv[0], "preset") == 0) cmdPreset(argc, argv);
     else if (strcasecmp(argv[0], "reboot") == 0) { Serial.println("rebooting..."); Serial.flush(); rp2040.reboot(); }
@@ -399,7 +472,11 @@ void Console::cmdHelp() {
     Serial.println("preset <name> m1|m2       load a whole motor config from a profile");
     Serial.println("manual on|off             enter/exit MANUAL_LOCAL_OP");
     Serial.println("jog m1|m2 vel|pos|duty <v>  jog a motor (MANUAL state only)");
+    Serial.println("jog s3|s4 <deg> | stop      move a servo (MANUAL state only)");
     Serial.println("jog stop                  stop all jogs");
+#ifdef SERVO_PULSE_MEASURE
+    Serial.println("servo measure s3|s4       time a servo's PWM pulse (debug build)");
+#endif
     Serial.println("mot                       motor channel + Roboclaw bus detail");
     Serial.println("enc                       AS5600 encoder detail: why ENCODER Mx is faulted");
     Serial.println("home                      re-home motors with endstop switches");
@@ -617,9 +694,41 @@ void Console::cmdJog(int argc, char** argv) {
     }
     if (argc < 3) {
         Serial.println("usage: jog m1|m2 vel <dps> | pos <deg> | duty <pct> | stop");
+        Serial.println("       jog s3|s4 <deg> | stop");
         Serial.println("       jog stop            (stop all)");
         return;
     }
+
+    // Servos 3/4 take an absolute angle, as the Manual screen sets them.
+    if (strcasecmp(argv[1], "s3") == 0 || strcasecmp(argv[1], "s4") == 0) {
+        uint8_t v = (uint8_t)(argv[1][1] - '3');
+        if (strcasecmp(argv[2], "stop") == 0) {
+            JogBus::setServo(v, false, 0.0f);
+            Serial.printf("s%u jog released\r\n", v + 3);
+            return;
+        }
+        const ServoSettings& sv = Settings::d.servo[v];
+        if (sv.type != (uint8_t)ServoType::SERVO) {
+            Serial.printf("refused - s%u.type is none, so nothing is driven on it\r\n", v + 3);
+            return;
+        }
+        char* end;
+        float deg = strtof(argv[2], &end);
+        if (end == argv[2]) { Serial.println("usage: jog s3|s4 <deg> | stop"); return; }
+        float clamped = constrain(deg, sv.minDeg, sv.maxDeg);
+        JogBus::setServo(v, true, clamped);
+        Serial.printf("s%u jog %.1f deg", v + 3, clamped);
+        if (clamped != deg) {
+            Serial.printf("  (clamped from %.1f to s%u.min..max %.0f..%.0f)",
+                          deg, v + 3, sv.minDeg, sv.maxDeg);
+        }
+        Serial.println();
+        if (StateMachine::state() != SysState::MANUAL_LOCAL_OP) {
+            Serial.println("note: jogs only act in MANUAL - type 'manual on'");
+        }
+        return;
+    }
+
     uint8_t m;
     if      (strcasecmp(argv[1], "m1") == 0) m = 0;
     else if (strcasecmp(argv[1], "m2") == 0) m = 1;
