@@ -77,6 +77,8 @@ manual on | off           enter or leave manual control
 jog m1 vel 30             velocity, deg/s
 jog m1 pos 90             position, degrees
 jog m1 duty 10            open loop percent - the safe bring-up mode
+jog s3 120                servo to an angle, clamped to s3.min..max
+jog s3 stop               release one servo (holds where it is)
 jog stop                  release everything
 
 home                      re-home every switch-equipped axis
