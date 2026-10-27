@@ -20,6 +20,11 @@ void Tft::begin() {
     SPI.begin();
 
     g_tft.initR(INITR_BLACKTAB);          // 128x160 panel variant on this board
+    // SPI0 cannot run without an RX pin, so SPI.begin() (here and again
+    // inside initR) claims its default MISO, GPIO16 - which is RS485 TX.
+    // The panel is write-only, so hand the pin back to UART0; without this
+    // the station's replies go out as a solid space on the bus.
+    gpio_set_function(Board::RS485_TX, GPIO_FUNC_UART);
     g_tft.setSPISpeed(Board::TFT_SPI_HZ);
     g_tft.setRotation(0);                 // portrait, 128 wide x 160 tall
     g_tft.fillScreen(Theme::BG);

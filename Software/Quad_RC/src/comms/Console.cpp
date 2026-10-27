@@ -19,6 +19,7 @@
 #include "../animation/Stations.h"
 #include "AnimComProtocol.h"
 #include "AnimComSlave.h"
+#include "RemoteConsole.h"
 
 // ---------------------------------------------------------------------------
 // Settings field table - every NVM value editable as "cfg set <key> <value>".
@@ -26,7 +27,9 @@
 // ---------------------------------------------------------------------------
 namespace {
 
-const char* kMotorTypeNames[]   = {"roboclaw", "bts7960", "none"};
+Print& out();   // the terminal being served - see "terminals" below
+
+const char* kMotorTypeNames[]   ={"roboclaw", "bts7960", "none"};
 const char* kEncoderTypeNames[] = {"none", "quad", "as5600"};
 const char* kEndstopTypeNames[] = {"none", "switch"};
 const char* kHomeDirNames[]     = {"cw", "ccw"};
@@ -61,7 +64,7 @@ void addField(const char* prefix, const char* name, Field::Kind kind, void* p,
               const char* const* names = nullptr, uint8_t nNames = 0,
               const char* noteRc = nullptr, const char* noteBts = nullptr) {
     if (g_nFields >= sizeof(g_fields) / sizeof(g_fields[0])) {
-        Serial.printf("cfg: field table full - '%s%s' dropped; enlarge g_fields\r\n",
+        out().printf("cfg: field table full - '%s%s' dropped; enlarge g_fields\r\n",
                       prefix, name);
         return;
     }
@@ -92,14 +95,14 @@ const char* fieldNote(const Field& f) {
 
 void printFieldValue(const Field& f) {
     switch (f.kind) {
-        case Field::U8:  Serial.printf("%u",  *(uint8_t*)f.p); break;
-        case Field::I32: Serial.printf("%ld", (long)*(int32_t*)f.p); break;
-        case Field::U32: Serial.printf("%lu", (unsigned long)*(uint32_t*)f.p); break;
-        case Field::F32: Serial.printf("%.3f", *(float*)f.p); break;
+        case Field::U8:  out().printf("%u",  *(uint8_t*)f.p); break;
+        case Field::I32: out().printf("%ld", (long)*(int32_t*)f.p); break;
+        case Field::U32: out().printf("%lu", (unsigned long)*(uint32_t*)f.p); break;
+        case Field::F32: out().printf("%.3f", *(float*)f.p); break;
         case Field::EN: {
             uint8_t v = *(uint8_t*)f.p;
-            if (v < f.nNames) Serial.print(f.names[v]);
-            else              Serial.printf("?%u", v);
+            if (v < f.nNames) out().print(f.names[v]);
+            else              out().printf("?%u", v);
             break;
         }
     }
@@ -124,9 +127,22 @@ bool setFieldValue(Field& f, const char* val) {
     return false;
 }
 
-// --- line buffer -----------------------------------------------------------
-char    g_line[96];
-uint8_t g_len = 0;
+// --- terminals ---------------------------------------------------------------
+// Two terminals share one console: USB, and RS485 via RemoteConsole. Each has
+// its own line being typed; every command prints to the terminal it came
+// from, through out().
+struct Terminal {
+    Print*  port;
+    bool    echo;          // USB echoes keystrokes; the RS485 tool shows its own
+    char    line[96];
+    uint8_t len;
+};
+Terminal g_usb    = {&Serial, true, {}, 0};
+Terminal g_remote = {&RemoteConsole::port(), false, {}, 0};
+Terminal* g_term  = &g_usb;    // the terminal being served right now
+
+Print& out() { return *g_term->port; }
+
 bool    g_wasConnected = false;
 const char* g_fwName = "";
 const char* g_fwVer  = "";
@@ -153,10 +169,10 @@ static void warnEncInvert(const char* key) {
     if (!Settings::d.motor[m].encInvert) return;
     if (Settings::d.motor[m].motorType != (uint8_t)MotorType::ROBOCLAW) return;
 
-    Serial.printf("  warning: m%u is a roboclaw channel - encinvert is IGNORED there.\r\n", m + 1);
-    Serial.println("  The Roboclaw closes its own velocity loop on its own encoder, so a");
-    Serial.println("  backwards encoder must be fixed in hardware: swap that encoder's A/B");
-    Serial.println("  leads, or swap the motor leads. encinvert applies to bts7960 only.");
+    out().printf("  warning: m%u is a roboclaw channel - encinvert is IGNORED there.\r\n", m + 1);
+    out().println("  The Roboclaw closes its own velocity loop on its own encoder, so a");
+    out().println("  backwards encoder must be fixed in hardware: swap that encoder's A/B");
+    out().println("  leads, or swap the motor leads. encinvert applies to bts7960 only.");
 }
 
 static void warnHomingConsistency(const char* key) {
@@ -168,7 +184,7 @@ static void warnHomingConsistency(const char* key) {
 
     float needS = ms.homeDistanceLimitDeg / ms.homeSpeedDps;
     if (ms.homeTimeoutS < needS) {
-        Serial.printf("  warning: m%u.hometimeout %.0fs cannot cover %.0f deg at %.0f deg/s"
+        out().printf("  warning: m%u.hometimeout %.0fs cannot cover %.0f deg at %.0f deg/s"
                       " (needs > %.0fs) - homing will abort with HOME TIME\r\n",
                       m + 1, ms.homeTimeoutS, ms.homeDistanceLimitDeg,
                       ms.homeSpeedDps, needS);
@@ -176,7 +192,7 @@ static void warnHomingConsistency(const char* key) {
     if (ms.endstopType == (uint8_t)EndstopType::LIMIT_SWITCH &&
         ms.homeOffsetDeg <= 0.0f &&
         Settings::d.endstopHitPolicy != (uint8_t)EndstopHitPolicy::REST) {
-        Serial.printf("  warning: m%u.homeoffset 0 homes ONTO the switch - set endstophit rest,"
+        out().printf("  warning: m%u.homeoffset 0 homes ONTO the switch - set endstophit rest,"
                       " or resting there counts as a strike\r\n", m + 1);
     }
 }
@@ -184,11 +200,11 @@ static void warnHomingConsistency(const char* key) {
 // Print active fault bits by name. Operators should never have to decode a
 // hex mask to find out why the machine stopped.
 static void printFaultNames(uint32_t mask) {
-    if (!mask) { Serial.print("none"); return; }
+    if (!mask) { out().print("none"); return; }
     bool first = true;
     for (uint8_t b = 0; b < FAULT_COUNT; b++) {
         if (!(mask & (1u << b))) continue;
-        Serial.printf("%s%s", first ? "" : ", ", Faults::name((FaultBit)b));
+        out().printf("%s%s", first ? "" : ", ", Faults::name((FaultBit)b));
         first = false;
     }
 }
@@ -275,48 +291,60 @@ void Console::poll() {
     bool connected = (bool)Serial;
     if (connected && !g_wasConnected) {
         delay(50);                 // let the host finish opening the port
+        g_term = &g_usb;
         printBanner();
         printPrompt();
-        g_len = 0;
+        g_usb.len = 0;
     }
     g_wasConnected = connected;
-    if (!connected) return;
 
-    pollAnimTrace();
+    pollAnimTrace(connected);
 
-    while (Serial.available()) {
-        char c = (char)Serial.read();
-        if (c == '\r' || c == '\n') {
-            Serial.println();
-            g_line[g_len] = '\0';
-            if (g_len > 0) handleLine(g_line);
-            g_len = 0;
-            printPrompt();
-        } else if (c == 0x08 || c == 0x7F) {          // backspace / delete
-            if (g_len > 0) { g_len--; Serial.print("\b \b"); }
-        } else if (c >= 0x20 && g_len < sizeof(g_line) - 1) {
-            g_line[g_len++] = c;
-            Serial.print(c);                          // echo
-        }
+    if (connected) {
+        g_term = &g_usb;
+        while (Serial.available()) feed((char)Serial.read());
+    }
+    // RS485 needs no attach: AnimComSlave queues CONSOLE_IN text whenever a
+    // laptop sends it, and output waits in RemoteConsole until polled.
+    g_term = &g_remote;
+    char c;
+    while (RemoteConsole::port().readChar(c)) feed(c);
+    g_term = &g_usb;
+}
+
+// One received character for the terminal being served (g_term).
+void Console::feed(char c) {
+    Terminal& t = *g_term;
+    if (c == '\r' || c == '\n') {
+        out().println();
+        t.line[t.len] = '\0';
+        if (t.len > 0) handleLine(t.line);
+        t.len = 0;
+        printPrompt();
+    } else if (c == 0x08 || c == 0x7F) {          // backspace / delete
+        if (t.len > 0) { t.len--; if (t.echo) out().print("\b \b"); }
+    } else if (c >= 0x20 && t.len < sizeof(t.line) - 1) {
+        t.line[t.len++] = c;
+        if (t.echo) out().print(c);
     }
 }
 
 void Console::printBanner() {
     Snapshot s = SharedState::read();
-    Serial.println();
-    Serial.printf("%s v%s\r\n", g_fwName, g_fwVer);
-    Serial.printf("station %u | state %s | type 'help'\r\n",
+    out().println();
+    out().printf("%s v%s\r\n", g_fwName, g_fwVer);
+    out().printf("station %u | state %s | type 'help'\r\n",
                   Settings::d.stationId, sysStateName(s.state));
 
     // Losing or upgrading a stored configuration is never silent.
     switch (Settings::loadResult()) {
         case Settings::LoadResult::DEFAULTED:
-            Serial.println("*** SETTINGS WERE RESET TO FACTORY DEFAULTS ***");
-            Serial.println("    No valid stored configuration was found. Re-enter this");
-            Serial.println("    board's settings (see docs/motor_setup_guide.md) and save.");
+            out().println("*** SETTINGS WERE RESET TO FACTORY DEFAULTS ***");
+            out().println("    No valid stored configuration was found. Re-enter this");
+            out().println("    board's settings (see docs/motor_setup_guide.md) and save.");
             break;
         case Settings::LoadResult::MIGRATED:
-            Serial.printf("settings upgraded from v%u - run 'cfg save' to persist\r\n",
+            out().printf("settings upgraded from v%u - run 'cfg save' to persist\r\n",
                           Settings::migratedFrom());
             break;
         default:
@@ -325,7 +353,7 @@ void Console::printBanner() {
 }
 
 void Console::printPrompt() {
-    Serial.print("> ");
+    out().print("> ");
 }
 
 #ifdef SERVO_PULSE_MEASURE
@@ -347,13 +375,13 @@ static bool waitLevel(uint pin, bool level, uint32_t deadlineUs, uint32_t& atUs)
 static void cmdServoMeasure(int argc, char** argv) {
     if (argc < 3 || strcasecmp(argv[1], "measure") != 0 ||
         (strcasecmp(argv[2], "s3") != 0 && strcasecmp(argv[2], "s4") != 0)) {
-        Serial.println("usage: servo measure s3|s4");
+        out().println("usage: servo measure s3|s4");
         return;
     }
     const uint8_t v   = (uint8_t)(argv[2][1] - '3');
     const uint    pin = Board::SERVO[v];
     if (Settings::d.servo[v].type != (uint8_t)ServoType::SERVO) {
-        Serial.printf("note: s%u.type is none - the pin is not driven, expect no pulses\r\n", v + 3);
+        out().printf("note: s%u.type is none - the pin is not driven, expect no pulses\r\n", v + 3);
     }
 
     // Sync to a rising edge, then time kCycles full periods.
@@ -361,11 +389,11 @@ static void cmdServoMeasure(int argc, char** argv) {
     uint32_t t, rise, fall, next;
     uint32_t deadline = time_us_32() + 100000;
     if (!waitLevel(pin, false, deadline, t)) {
-        Serial.printf("s%u (GPIO%u): stuck HIGH for 100 ms - no pulses\r\n", v + 3, pin);
+        out().printf("s%u (GPIO%u): stuck HIGH for 100 ms - no pulses\r\n", v + 3, pin);
         return;
     }
     if (!waitLevel(pin, true, deadline, rise)) {
-        Serial.printf("s%u (GPIO%u): stuck LOW for 100 ms - no pulses\r\n", v + 3, pin);
+        out().printf("s%u (GPIO%u): stuck LOW for 100 ms - no pulses\r\n", v + 3, pin);
         return;
     }
     uint32_t hiMin = UINT32_MAX, hiMax = 0, perMin = UINT32_MAX, perMax = 0;
@@ -381,11 +409,11 @@ static void cmdServoMeasure(int argc, char** argv) {
         rise = next;
     }
     if (n == 0) {
-        Serial.printf("s%u (GPIO%u): one pulse seen, but it did not repeat within 50 ms\r\n", v + 3, pin);
+        out().printf("s%u (GPIO%u): one pulse seen, but it did not repeat within 50 ms\r\n", v + 3, pin);
         return;
     }
     uint32_t hiAvg = (uint32_t)(hiSum / n), perAvg = (uint32_t)(perSum / n);
-    Serial.printf("s%u (GPIO%u): high %lu us (%lu..%lu), period %lu us (%lu..%lu) = %.1f Hz, %u cycles\r\n",
+    out().printf("s%u (GPIO%u): high %lu us (%lu..%lu), period %lu us (%lu..%lu) = %.1f Hz, %u cycles\r\n",
                   v + 3, pin, (unsigned long)hiAvg, (unsigned long)hiMin, (unsigned long)hiMax,
                   (unsigned long)perAvg, (unsigned long)perMin, (unsigned long)perMax,
                   1e6f / perAvg, n);
@@ -393,7 +421,7 @@ static void cmdServoMeasure(int argc, char** argv) {
     // What the firmware asked for: Servo.write() maps whole degrees 0..180
     // onto 1000..2000 us.
     long deg = lroundf(SharedState::read().servoActual[v]);
-    Serial.printf("  firmware angle %ld deg -> expected %ld us, period 20000 us (50 Hz)\r\n",
+    out().printf("  firmware angle %ld deg -> expected %ld us, period 20000 us (50 Hz)\r\n",
                   deg, map(constrain(deg, 0L, 180L), 0L, 180L, 1000L, 2000L));
 }
 #endif
@@ -417,7 +445,7 @@ void Console::handleLine(char* line) {
     if (argc == 0) return;
 
     if      (strcasecmp(argv[0], "help")   == 0) cmdHelp();
-    else if (strcasecmp(argv[0], "ver")    == 0) Serial.printf("%s v%s\r\n", g_fwName, g_fwVer);
+    else if (strcasecmp(argv[0], "ver")    == 0) out().printf("%s v%s\r\n", g_fwName, g_fwVer);
     else if (strcasecmp(argv[0], "status") == 0) cmdStatus();
     else if (strcasecmp(argv[0], "faults") == 0) cmdFaults();
     else if (strcasecmp(argv[0], "fault")  == 0) cmdFault(argc, argv);
@@ -427,18 +455,18 @@ void Console::handleLine(char* line) {
     else if (strcasecmp(argv[0], "mot")    == 0) cmdMot();
     else if (strcasecmp(argv[0], "enc")    == 0) cmdEnc();
     else if (strcasecmp(argv[0], "home")   == 0) {
-        Serial.println(StateMachine::requestHome()
+        out().println(StateMachine::requestHome()
                        ? "homing all motors with endstop switches"
                        : "refused - must be in an operating state (not BOOT/FAULT)");
     }
     else if (strcasecmp(argv[0], "manual") == 0) {
         if (argc >= 2 && strcasecmp(argv[1], "on") == 0) {
-            if (StateMachine::requestManual(true)) Serial.println("manual mode requested");
-            else Serial.printf("refused - state is %s (recover with 'fault ack' first if faulted)\r\n",
+            if (StateMachine::requestManual(true)) out().println("manual mode requested");
+            else out().printf("refused - state is %s (recover with 'fault ack' first if faulted)\r\n",
                                sysStateName(StateMachine::state()));
         }
-        else if (argc >= 2 && strcasecmp(argv[1], "off") == 0) { StateMachine::requestManual(false); Serial.println("manual mode released"); }
-        else Serial.println("usage: manual on|off");
+        else if (argc >= 2 && strcasecmp(argv[1], "off") == 0) { StateMachine::requestManual(false); out().println("manual mode released"); }
+        else out().println("usage: manual on|off");
     }
     else if (strcasecmp(argv[0], "sim")    == 0) cmdSim(argc, argv);
 #ifdef SERVO_PULSE_MEASURE
@@ -446,110 +474,110 @@ void Console::handleLine(char* line) {
 #endif
     else if (strcasecmp(argv[0], "anim")   == 0) cmdAnim(argc, argv);
     else if (strcasecmp(argv[0], "preset") == 0) cmdPreset(argc, argv);
-    else if (strcasecmp(argv[0], "reboot") == 0) { Serial.println("rebooting..."); Serial.flush(); rp2040.reboot(); }
+    else if (strcasecmp(argv[0], "reboot") == 0) { out().println("rebooting..."); out().flush(); rp2040.reboot(); }
     else if (strcasecmp(argv[0], "hang")   == 0) {
         // Deliberately stall this core so the watchdog can be proven to work
         // on the bench. Without a way to trigger it, an untested watchdog is
         // just an assumption.
-        Serial.println("stalling core 0 - the watchdog should reset the board");
-        Serial.flush();
+        out().println("stalling core 0 - the watchdog should reset the board");
+        out().flush();
         for (;;) { /* wait for the watchdog */ }
     }
-    else Serial.printf("unknown command '%s' - type 'help'\r\n", argv[0]);
+    else out().printf("unknown command '%s' - type 'help'\r\n", argv[0]);
 }
 
 void Console::cmdHelp() {
-    Serial.println("status                    system overview");
-    Serial.println("faults                    active + latched faults by name");
-    Serial.println("fault raise|clear <n>     test-inject fault bit n");
-    Serial.println("fault ack                 operator acknowledge (as FAULT screen)");
-    Serial.println("cfg show [m1|m2|s3|s4]    list settings (optionally one group; m3/m4 = s3/s4)");
-    Serial.println("cfg set <key> <value>     change a setting in RAM");
-    Serial.println("cfg save                  persist settings to flash");
-    Serial.println("cfg load                  reload last saved settings");
-    Serial.println("cfg defaults              factory defaults (RAM only)");
-    Serial.println("preset                    list known motor profiles");
-    Serial.println("preset <name> m1|m2       load a whole motor config from a profile");
-    Serial.println("manual on|off             enter/exit MANUAL_LOCAL_OP");
-    Serial.println("jog m1|m2 vel|pos|duty <v>  jog a motor (MANUAL state only)");
-    Serial.println("jog s3|s4 <deg> | stop      move a servo (MANUAL state only)");
-    Serial.println("jog stop                  stop all jogs");
+    out().println("status                    system overview");
+    out().println("faults                    active + latched faults by name");
+    out().println("fault raise|clear <n>     test-inject fault bit n");
+    out().println("fault ack                 operator acknowledge (as FAULT screen)");
+    out().println("cfg show [m1|m2|s3|s4]    list settings (optionally one group; m3/m4 = s3/s4)");
+    out().println("cfg set <key> <value>     change a setting in RAM");
+    out().println("cfg save                  persist settings to flash");
+    out().println("cfg load                  reload last saved settings");
+    out().println("cfg defaults              factory defaults (RAM only)");
+    out().println("preset                    list known motor profiles");
+    out().println("preset <name> m1|m2       load a whole motor config from a profile");
+    out().println("manual on|off             enter/exit MANUAL_LOCAL_OP");
+    out().println("jog m1|m2 vel|pos|duty <v>  jog a motor (MANUAL state only)");
+    out().println("jog s3|s4 <deg> | stop      move a servo (MANUAL state only)");
+    out().println("jog stop                  stop all jogs");
 #ifdef SERVO_PULSE_MEASURE
-    Serial.println("servo measure s3|s4       time a servo's PWM pulse (debug build)");
+    out().println("servo measure s3|s4       time a servo's PWM pulse (debug build)");
 #endif
-    Serial.println("mot                       motor channel + Roboclaw bus detail");
-    Serial.println("enc                       AS5600 encoder detail: why ENCODER Mx is faulted");
-    Serial.println("home                      re-home motors with endstop switches");
-    Serial.println("anim                      station program, current step + what it waits on, recent steps");
-    Serial.println("anim trace on|off         print every step change live, with why it ended");
-    Serial.println("sim link on|off           force master link online (bench)");
-    Serial.println("sim anim run|stop|off [pct]  inject/release a show command (bench)");
-    Serial.println("estop                     show E-stop line (state machine owns it)");
-    Serial.println("ver | reboot | hang (watchdog test)");
-    Serial.println("(text after '#' is ignored, so guide config blocks paste as-is)");
-    Serial.println("(cfg show notes the units of backend-specific settings, RC vs BTS)");
+    out().println("mot                       motor channel + Roboclaw bus detail");
+    out().println("enc                       AS5600 encoder detail: why ENCODER Mx is faulted");
+    out().println("home                      re-home motors with endstop switches");
+    out().println("anim                      station program, current step + what it waits on, recent steps");
+    out().println("anim trace on|off         print every step change live, with why it ended");
+    out().println("sim link on|off           force master link online (bench)");
+    out().println("sim anim run|stop|off [pct]  inject/release a show command (bench)");
+    out().println("estop                     show E-stop line (state machine owns it)");
+    out().println("ver | reboot | hang (watchdog test)");
+    out().println("(text after '#' is ignored, so guide config blocks paste as-is)");
+    out().println("(cfg show notes the units of backend-specific settings, RC vs BTS)");
 }
 
 void Console::cmdStatus() {
     Snapshot s = SharedState::read();
     uint32_t up = millis() / 1000;
-    Serial.printf("%s v%s | up %lum%02lus\r\n", g_fwName, g_fwVer,
+    out().printf("%s v%s | up %lum%02lus\r\n", g_fwName, g_fwVer,
                   (unsigned long)(up / 60), (unsigned long)(up % 60));
-    Serial.printf("state     : %s\r\n", sysStateName(s.state));
-    Serial.printf("station   : %u\r\n", Settings::d.stationId);
-    Serial.printf("animcom   : %s | show %s %u%% | %s step %u/%u %s  (see 'anim')\r\n",
+    out().printf("state     : %s\r\n", sysStateName(s.state));
+    out().printf("station   : %u\r\n", Settings::d.stationId);
+    out().printf("animcom   : %s | show %s %u%% | %s step %u/%u %s  (see 'anim')\r\n",
                   s.linkOnline ? "online" : "offline",
                   animStateName(s.animState), s.animIntensity,
                   AnimationEngine::programName(),
                   s.animStep + 1, s.animSteps, stepLabel(s.animStep));
     if (Settings::loadResult() == Settings::LoadResult::DEFAULTED) {
-        Serial.println("settings  : *** RESET TO DEFAULTS - re-enter and save ***");
+        out().println("settings  : *** RESET TO DEFAULTS - re-enter and save ***");
     } else if (Settings::loadResult() == Settings::LoadResult::MIGRATED) {
-        Serial.printf("settings  : upgraded from v%u - 'cfg save' to persist\r\n",
+        out().printf("settings  : upgraded from v%u - 'cfg save' to persist\r\n",
                       Settings::migratedFrom());
     }
-    Serial.print("faults    : active ");
+    out().print("faults    : active ");
     printFaultNames(s.faultsActive);
-    Serial.print(" | latched ");
+    out().print(" | latched ");
     printFaultNames(s.faultsLatched);
-    Serial.println();
-    Serial.printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
+    out().println();
+    out().printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
     static const char* kHomePhases[] = {"idle", "release", "seek", "settle", "offset", "done", "FAILED"};
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-        Serial.printf("endstop m%u: %-7s | home: ", m + 1,
+        out().printf("endstop m%u: %-7s | home: ", m + 1,
                       s.endstopTripped[m] ? "TRIPPED" : "open");
         if (!s.homeEligible[m]) {
             // Distinguish "not configured to home" from "configured but idle" -
             // the usual reason homing appears not to run at boot.
-            Serial.printf("not configured (needs m%u.endstop=switch + m%u.homeonstart=on)\r\n",
+            out().printf("not configured (needs m%u.endstop=switch + m%u.homeonstart=on)\r\n",
                           m + 1, m + 1);
         } else {
-            Serial.printf("%s%s", kHomePhases[s.homePhase[m] < 7 ? s.homePhase[m] : 0],
+            out().printf("%s%s", kHomePhases[s.homePhase[m] < 7 ? s.homePhase[m] : 0],
                           s.homed[m] ? " (homed)" : "");
             if (s.endstopHits[m]) {
-                Serial.printf(" | %u unexpected strike%s (policy: %s)",
+                out().printf(" | %u unexpected strike%s (policy: %s)",
                               s.endstopHits[m], s.endstopHits[m] == 1 ? "" : "s",
                               kEndstopHitNames[Settings::d.endstopHitPolicy < 4
                                                ? Settings::d.endstopHitPolicy : 0]);
             }
-            Serial.println();
+            out().println();
         }
     }
-    Serial.printf("ctrl loop : tick %lu, worst %luus of %lums, overruns %lu\r\n",
+    out().printf("ctrl loop : tick %lu, worst %luus of %lums, overruns %lu\r\n",
                   (unsigned long)s.tick, (unsigned long)s.loopMaxUs,
                   (unsigned long)Board::CONTROL_PERIOD_MS,
                   (unsigned long)s.loopOverruns);
-    Serial.printf("watchdog  : %s\r\n",
+    out().printf("watchdog  : %s\r\n",
                   Watchdog::armed() ? "armed (both cores)" : "off");
 }
 
 void Console::cmdFaults() {
     uint32_t active = Faults::active(), latched = Faults::latched();
-    if (!active && !latched) { Serial.println("no faults"); return; }
+    if (!active && !latched) { out().println("no faults"); return; }
     for (uint8_t b = 0; b < FAULT_COUNT; b++) {
         uint32_t m = 1u << b;
         if (!(active & m) && !(latched & m)) continue;
-        Serial.printf("[%2u] %-14s %s%s%s\r\n", b, Faults::name((FaultBit)b),
+        out().printf("[%2u] %-14s %s%s%s\r\n", b, Faults::name((FaultBit)b),
                       (active & m) ? "ACTIVE" : "",
                       ((active & m) && (latched & m)) ? "+" : "",
                       (latched & m) ? "latched" : "");
@@ -558,7 +586,7 @@ void Console::cmdFaults() {
         Snapshot s = SharedState::read();
         for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
             if (s.motor[m].followTrip == (uint8_t)FollowTrip::NONE) continue;
-            Serial.printf("     m%u %s | commanded %.1f dps, measured %.1f dps\r\n",
+            out().printf("     m%u %s | commanded %.1f dps, measured %.1f dps\r\n",
                           m + 1,
                           FollowMonitor::tripName((FollowTrip)s.motor[m].followTrip),
                           s.motor[m].followCmdDps, s.motor[m].followMeasDps);
@@ -566,7 +594,7 @@ void Console::cmdFaults() {
     }
     if ((active | latched) & (1u << FAULT_RC_STATUS)) {
         Snapshot s = SharedState::read();
-        Serial.printf("     RCLAW STATUS register at fault: 0x%08lx =",
+        out().printf("     RCLAW STATUS register at fault: 0x%08lx =",
                       (unsigned long)s.rcLastErrStatus);
         static const struct { uint32_t m; const char* n; } kBits[] = {
             {RoboClawDriver::STATUS_ESTOP,           "estop"},
@@ -597,29 +625,29 @@ void Console::cmdFaults() {
             {RoboClawDriver::STATUS_M2_REGEN_WARN,   "M2-regen-warn"},
         };
         for (auto& b : kBits) {
-            if (s.rcLastErrStatus & b.m) Serial.printf(" %s", b.n);
+            if (s.rcLastErrStatus & b.m) out().printf(" %s", b.n);
         }
-        Serial.println();
+        out().println();
     }
 }
 
 void Console::cmdFault(int argc, char** argv) {
     if (argc >= 2 && strcasecmp(argv[1], "ack") == 0) {
-        Serial.println(StateMachine::requestFaultAck()
+        out().println(StateMachine::requestFaultAck()
                        ? "acknowledged - re-running BOOT"
                        : "refused - critical fault still active");
         return;
     }
-    if (argc < 3) { Serial.println("usage: fault raise|clear <bit>  |  fault ack"); return; }
+    if (argc < 3) { out().println("usage: fault raise|clear <bit>  |  fault ack"); return; }
     int b = atoi(argv[2]);
-    if (b < 0 || b >= FAULT_COUNT) { Serial.printf("bit must be 0-%d\r\n", FAULT_COUNT - 1); return; }
-    if      (strcasecmp(argv[1], "raise") == 0) { Faults::raise((FaultBit)b); Serial.printf("raised [%d] %s\r\n", b, Faults::name((FaultBit)b)); }
-    else if (strcasecmp(argv[1], "clear") == 0) { Faults::clear((FaultBit)b); Serial.printf("cleared [%d] %s\r\n", b, Faults::name((FaultBit)b)); }
-    else Serial.println("usage: fault raise|clear <bit>  |  fault ack");
+    if (b < 0 || b >= FAULT_COUNT) { out().printf("bit must be 0-%d\r\n", FAULT_COUNT - 1); return; }
+    if      (strcasecmp(argv[1], "raise") == 0) { Faults::raise((FaultBit)b); out().printf("raised [%d] %s\r\n", b, Faults::name((FaultBit)b)); }
+    else if (strcasecmp(argv[1], "clear") == 0) { Faults::clear((FaultBit)b); out().printf("cleared [%d] %s\r\n", b, Faults::name((FaultBit)b)); }
+    else out().println("usage: fault raise|clear <bit>  |  fault ack");
 }
 
 void Console::cmdCfg(int argc, char** argv) {
-    if (argc < 2) { Serial.println("usage: cfg show|set|save|load|defaults"); return; }
+    if (argc < 2) { out().println("usage: cfg show|set|save|load|defaults"); return; }
 
     if (strcasecmp(argv[1], "show") == 0) {
         const char* filter = (argc >= 3) ? argv[2] : nullptr;
@@ -634,68 +662,68 @@ void Console::cmdCfg(int argc, char** argv) {
         uint8_t shown = 0;
         for (uint8_t i = 0; i < g_nFields; i++) {
             if (filter && strncasecmp(g_fields[i].key, filter, strlen(filter)) != 0) continue;
-            Serial.printf("%-16s= ", g_fields[i].key);
+            out().printf("%-16s= ", g_fields[i].key);
             printFieldValue(g_fields[i]);
-            Serial.println(fieldNote(g_fields[i]));
+            out().println(fieldNote(g_fields[i]));
             shown++;
         }
         if (filter && shown == 0)
-            Serial.printf("no settings match '%s' - groups are m1, m2, s3, s4\r\n", argv[2]);
+            out().printf("no settings match '%s' - groups are m1, m2, s3, s4\r\n", argv[2]);
         return;
     }
     if (strcasecmp(argv[1], "set") == 0) {
-        if (argc < 4) { Serial.println("usage: cfg set <key> <value>"); return; }
+        if (argc < 4) { out().println("usage: cfg set <key> <value>"); return; }
         for (uint8_t i = 0; i < g_nFields; i++) {
             if (strcasecmp(g_fields[i].key, argv[2]) != 0) continue;
             if (!setFieldValue(g_fields[i], argv[3])) {
-                Serial.print("bad value; expected one of:");
-                for (uint8_t n = 0; n < g_fields[i].nNames; n++) Serial.printf(" %s", g_fields[i].names[n]);
-                Serial.println();
+                out().print("bad value; expected one of:");
+                for (uint8_t n = 0; n < g_fields[i].nNames; n++) out().printf(" %s", g_fields[i].names[n]);
+                out().println();
                 return;
             }
-            Serial.printf("%s = ", g_fields[i].key);
+            out().printf("%s = ", g_fields[i].key);
             printFieldValue(g_fields[i]);
-            Serial.println("  (RAM only - 'cfg save' to persist)");
+            out().println("  (RAM only - 'cfg save' to persist)");
             {   // Repeat the backend-specific meaning at the moment it is set,
                 // so an inert or misread setting is obvious immediately.
                 const char* note = fieldNote(g_fields[i]);
-                if (note[0]) Serial.printf(" %s\r\n", note);
+                if (note[0]) out().printf(" %s\r\n", note);
             }
             warnHomingConsistency(g_fields[i].key);
             warnEncInvert(g_fields[i].key);
             return;
         }
-        Serial.printf("unknown key '%s' - 'cfg show' lists keys\r\n", argv[2]);
+        out().printf("unknown key '%s' - 'cfg show' lists keys\r\n", argv[2]);
         return;
     }
     if (strcasecmp(argv[1], "save") == 0) {
         Settings::save();
-        Serial.println("saved to flash");
+        out().println("saved to flash");
         return;
     }
     if (strcasecmp(argv[1], "load") == 0) {
-        Serial.println(Settings::load() ? "reloaded from flash" : "flash invalid - RAM unchanged");
+        out().println(Settings::load() ? "reloaded from flash" : "flash invalid - RAM unchanged");
         return;
     }
     if (strcasecmp(argv[1], "defaults") == 0) {
         Settings::defaults();
-        Serial.println("factory defaults in RAM - 'cfg save' to persist");
+        out().println("factory defaults in RAM - 'cfg save' to persist");
         return;
     }
-    Serial.println("usage: cfg show|set|save|load|defaults");
+    out().println("usage: cfg show|set|save|load|defaults");
 }
 
 void Console::cmdJog(int argc, char** argv) {
     // jog m1|m2 vel <dps> | pos <deg> | duty <pct> | stop     jog stop
     if (argc >= 2 && strcasecmp(argv[1], "stop") == 0) {
         JogBus::clearAll();
-        Serial.println("all jogs stopped");
+        out().println("all jogs stopped");
         return;
     }
     if (argc < 3) {
-        Serial.println("usage: jog m1|m2 vel <dps> | pos <deg> | duty <pct> | stop");
-        Serial.println("       jog s3|s4 <deg> | stop");
-        Serial.println("       jog stop            (stop all)");
+        out().println("usage: jog m1|m2 vel <dps> | pos <deg> | duty <pct> | stop");
+        out().println("       jog s3|s4 <deg> | stop");
+        out().println("       jog stop            (stop all)");
         return;
     }
 
@@ -704,27 +732,27 @@ void Console::cmdJog(int argc, char** argv) {
         uint8_t v = (uint8_t)(argv[1][1] - '3');
         if (strcasecmp(argv[2], "stop") == 0) {
             JogBus::setServo(v, false, 0.0f);
-            Serial.printf("s%u jog released\r\n", v + 3);
+            out().printf("s%u jog released\r\n", v + 3);
             return;
         }
         const ServoSettings& sv = Settings::d.servo[v];
         if (sv.type != (uint8_t)ServoType::SERVO) {
-            Serial.printf("refused - s%u.type is none, so nothing is driven on it\r\n", v + 3);
+            out().printf("refused - s%u.type is none, so nothing is driven on it\r\n", v + 3);
             return;
         }
         char* end;
         float deg = strtof(argv[2], &end);
-        if (end == argv[2]) { Serial.println("usage: jog s3|s4 <deg> | stop"); return; }
+        if (end == argv[2]) { out().println("usage: jog s3|s4 <deg> | stop"); return; }
         float clamped = constrain(deg, sv.minDeg, sv.maxDeg);
         JogBus::setServo(v, true, clamped);
-        Serial.printf("s%u jog %.1f deg", v + 3, clamped);
+        out().printf("s%u jog %.1f deg", v + 3, clamped);
         if (clamped != deg) {
-            Serial.printf("  (clamped from %.1f to s%u.min..max %.0f..%.0f)",
+            out().printf("  (clamped from %.1f to s%u.min..max %.0f..%.0f)",
                           deg, v + 3, sv.minDeg, sv.maxDeg);
         }
-        Serial.println();
+        out().println();
         if (StateMachine::state() != SysState::MANUAL_LOCAL_OP) {
-            Serial.println("note: jogs only act in MANUAL - type 'manual on'");
+            out().println("note: jogs only act in MANUAL - type 'manual on'");
         }
         return;
     }
@@ -732,21 +760,21 @@ void Console::cmdJog(int argc, char** argv) {
     uint8_t m;
     if      (strcasecmp(argv[1], "m1") == 0) m = 0;
     else if (strcasecmp(argv[1], "m2") == 0) m = 1;
-    else { Serial.println("motor must be m1 or m2"); return; }
+    else { out().println("motor must be m1 or m2"); return; }
 
     if (strcasecmp(argv[2], "stop") == 0) {
         JogBus::set(m, JogKind::NONE, 0.0f);
-        Serial.printf("m%u jog stopped\r\n", m + 1);
+        out().printf("m%u jog stopped\r\n", m + 1);
         return;
     }
-    if (argc < 4) { Serial.println("missing value"); return; }
+    if (argc < 4) { out().println("missing value"); return; }
     float v = strtof(argv[3], nullptr);
 
     JogKind kind;
     if      (strcasecmp(argv[2], "vel")  == 0) kind = JogKind::VELOCITY;
     else if (strcasecmp(argv[2], "pos")  == 0) kind = JogKind::POSITION;
     else if (strcasecmp(argv[2], "duty") == 0) kind = JogKind::DUTY;
-    else { Serial.println("kind must be vel, pos, duty, or stop"); return; }
+    else { out().println("kind must be vel, pos, duty, or stop"); return; }
 
     // Closed-loop jogs need feedback. The channels refuse them anyway; say so
     // here rather than leaving the operator watching a motionless motor.
@@ -754,20 +782,20 @@ void Console::cmdJog(int argc, char** argv) {
     bool noEncoder = ms.encoderType == (uint8_t)EncoderType::NONE;
     bool isRoboclaw = ms.motorType == (uint8_t)MotorType::ROBOCLAW;
     if (noEncoder && kind == JogKind::POSITION) {
-        Serial.printf("refused - m%u has no encoder, so there is no position to servo to\r\n", m + 1);
+        out().printf("refused - m%u has no encoder, so there is no position to servo to\r\n", m + 1);
         return;
     }
     if (noEncoder && kind == JogKind::VELOCITY && isRoboclaw) {
-        Serial.printf("refused - m%u is a roboclaw with no encoder: it closes its own\r\n", m + 1);
-        Serial.println("          velocity loop, so a speed command would wind up to full");
-        Serial.println("          output. Use 'jog duty' on this channel.");
+        out().printf("refused - m%u is a roboclaw with no encoder: it closes its own\r\n", m + 1);
+        out().println("          velocity loop, so a speed command would wind up to full");
+        out().println("          output. Use 'jog duty' on this channel.");
         return;
     }
 
     JogBus::set(m, kind, v);
-    Serial.printf("m%u jog %s %.2f\r\n", m + 1, argv[2], v);
+    out().printf("m%u jog %s %.2f\r\n", m + 1, argv[2], v);
     if (StateMachine::state() != SysState::MANUAL_LOCAL_OP) {
-        Serial.println("note: jogs only act in MANUAL - type 'manual on'");
+        out().println("note: jogs only act in MANUAL - type 'manual on'");
     }
 }
 
@@ -780,39 +808,39 @@ void Console::cmdMot() {
         const char* mode = kModeNames[ms.mode < 5 ? ms.mode : 4];
         if (ms.backend == BACKEND_ROBOCLAW) {
             anyRoboclaw = true;
-            Serial.printf("m%u: RC  %-5s target %8.2f | pos %8.2f deg | vel %7.2f dps | enc %ld | cmd %ld qpps\r\n",
+            out().printf("m%u: RC  %-5s target %8.2f | pos %8.2f deg | vel %7.2f dps | enc %ld | cmd %ld qpps\r\n",
                           m + 1, mode, ms.target, ms.posDeg, ms.velDps,
                           (long)ms.encCounts, (long)ms.cmdQpps);
         } else if (ms.backend == BACKEND_BTS7960) {
-            Serial.printf("m%u: BTS %-5s target %8.2f | pos %8.2f deg | vel %7.2f dps | enc %ld | duty %6.1f%% | enc %s\r\n",
+            out().printf("m%u: BTS %-5s target %8.2f | pos %8.2f deg | vel %7.2f dps | enc %ld | duty %6.1f%% | enc %s\r\n",
                           m + 1, mode, ms.target, ms.posDeg, ms.velDps,
                           (long)ms.encCounts, ms.outDutyPct,
                           ms.encHealthy ? "ok" : "FAULT");
             if (!ms.encHealthy) {
-                Serial.printf("     enc fault: %s - run 'enc' for detail\r\n",
+                out().printf("     enc fault: %s - run 'enc' for detail\r\n",
                               encErrorName((EncError)ms.encError));
             }
         } else {
-            Serial.printf("m%u: unconfigured (cfg set m%u.type)\r\n", m + 1, m + 1);
+            out().printf("m%u: unconfigured (cfg set m%u.type)\r\n", m + 1, m + 1);
         }
     }
     if (anyRoboclaw) {
         char ver[48];
         RoboclawChannel::getVersion(ver, sizeof(ver));
-        Serial.printf("bus: %s | fw '%s' | tx errs %lu | rx bytes %lu",
+        out().printf("bus: %s | fw '%s' | tx errs %lu | rx bytes %lu",
                       s.rcBusOnline ? "online" : "OFFLINE (backoff probe 2 Hz)",
                       ver, (unsigned long)s.rcErrCount,
                       (unsigned long)RoboclawChannel::rxBytes());
         if (!s.rcBusOnline) {
-            Serial.print(RoboclawChannel::rxBytes() == 0
+            out().print(RoboclawChannel::rxBytes() == 0
                 ? "\r\n     rx bytes 0: nothing is arriving - check the S1/S2 harness, or"
                   " that the Roboclaw is still in Packet Serial mode"
                 : "\r\n     bytes arriving but transactions fail - suspect baud/address"
                   " mismatch or line noise");
         }
-        if (s.rcStatusValid) Serial.printf(" | status 0x%08lx", (unsigned long)s.rcStatusReg);
-        if (s.rcBattValid)   Serial.printf(" | batt %u.%02u V", s.rcBattMv / 1000, (s.rcBattMv % 1000) / 10);
-        Serial.println();
+        if (s.rcStatusValid) out().printf(" | status 0x%08lx", (unsigned long)s.rcStatusReg);
+        if (s.rcBattValid)   out().printf(" | batt %u.%02u V", s.rcBattMv / 1000, (s.rcBattMv % 1000) / 10);
+        out().println();
     }
 }
 
@@ -830,7 +858,7 @@ void Console::cmdEnc() {
         const MotorSnap& ms = s.motor[m];
         if (ms.backend != BACKEND_BTS7960) continue;
         if (Settings::d.motor[m].encoderType != (uint8_t)EncoderType::AS5600) {
-            Serial.printf("m%u: encoder type is '%s' - no AS5600 to report on\r\n",
+            out().printf("m%u: encoder type is '%s' - no AS5600 to report on\r\n",
                           m + 1,
                           kEncoderTypeNames[Settings::d.motor[m].encoderType < 3
                                             ? Settings::d.motor[m].encoderType : 0]);
@@ -840,51 +868,51 @@ void Console::cmdEnc() {
         any = true;
 
         EncError err = (EncError)ms.encError;
-        Serial.printf("m%u: AS5600 on I2C%u (SDA gpio%u, SCL gpio%u) @ %lu kHz, addr 0x%02X\r\n",
+        out().printf("m%u: AS5600 on I2C%u (SDA gpio%u, SCL gpio%u) @ %lu kHz, addr 0x%02X\r\n",
                       m + 1, m, Board::AS5600_SDA[m], Board::AS5600_SCL[m],
                       (unsigned long)(Board::AS5600_I2C_HZ / 1000), As5600::kAddr);
-        Serial.printf("    state    : %s", ms.encHealthy ? "ok" : "FAULT");
-        if (!ms.encHealthy) Serial.printf("  (%s)", encErrorName(err));
-        Serial.println();
-        Serial.printf("    samples  : %lu ok, %lu failed, %u failing in a row\r\n",
+        out().printf("    state    : %s", ms.encHealthy ? "ok" : "FAULT");
+        if (!ms.encHealthy) out().printf("  (%s)", encErrorName(err));
+        out().println();
+        out().printf("    samples  : %lu ok, %lu failed, %u failing in a row\r\n",
                       (unsigned long)ms.encOkCount, (unsigned long)ms.encFailCount,
                       ms.encFailRun);
 
         // Did the chip answer at all? This is the whole diagnosis in one line.
         if (ms.encStatusValid) {
-            Serial.printf("    chip     : REPLIED - STATUS 0x%02X  MD=%u ML=%u MH=%u\r\n",
+            out().printf("    chip     : REPLIED - STATUS 0x%02X  MD=%u ML=%u MH=%u\r\n",
                           ms.encStatus,
                           (ms.encStatus & As5600::ST_MAGNET_DET)  ? 1 : 0,
                           (ms.encStatus & As5600::ST_MAGNET_LOW)  ? 1 : 0,
                           (ms.encStatus & As5600::ST_MAGNET_HIGH) ? 1 : 0);
-            Serial.println("               (MD=magnet detected, ML=too weak/far, MH=too strong/close)");
-            Serial.printf("    counts   : %ld (from zero) | pos %.2f deg\r\n",
+            out().println("               (MD=magnet detected, ML=too weak/far, MH=too strong/close)");
+            out().printf("    counts   : %ld (from zero) | pos %.2f deg\r\n",
                           (long)ms.encCounts, ms.posDeg);
         } else if (err == EncError::NOT_STARTED) {
             // No transaction was ever attempted, so there is no bus evidence
             // to report - claiming the chip was silent would be a lie.
-            Serial.println("    chip     : NOT POLLED - this bus was never brought up");
+            out().println("    chip     : NOT POLLED - this bus was never brought up");
         } else {
-            Serial.println("    chip     : SILENT - no reply to a STATUS read");
+            out().println("    chip     : SILENT - no reply to a STATUS read");
             if (ms.encLinesSampled) {
-                Serial.printf("    bus idle : SDA %s, SCL %s\r\n",
+                out().printf("    bus idle : SDA %s, SCL %s\r\n",
                               ms.encSdaHigh ? "HIGH (free)" : "LOW  (held!)",
                               ms.encSclHigh ? "HIGH (free)" : "LOW  (held!)");
                 if (ms.encSdaHigh && ms.encSclHigh) {
-                    Serial.println("               both lines free, so the bus is healthy and empty:");
-                    Serial.println("               nothing is answering at 0x36 at all");
+                    out().println("               both lines free, so the bus is healthy and empty:");
+                    out().println("               nothing is answering at 0x36 at all");
                 } else {
-                    Serial.println("               a held line means the pull-ups cannot release the bus:");
-                    Serial.println("               short to ground, unpowered sensor, or wrong gpio");
+                    out().println("               a held line means the pull-ups cannot release the bus:");
+                    out().println("               short to ground, unpowered sensor, or wrong gpio");
                 }
             }
         }
 
-        Serial.printf("    -> %s\r\n", encErrorHint(err));
+        out().printf("    -> %s\r\n", encErrorHint(err));
     }
 
     if (!any) {
-        Serial.println("no BTS7960 motor is configured (cfg set m1.type bts7960)");
+        out().println("no BTS7960 motor is configured (cfg set m1.type bts7960)");
     }
 }
 
@@ -903,6 +931,7 @@ static const char* animStateName(uint8_t s) {
 static bool     g_animTrace   = false;
 static uint32_t g_traceSeq    = 0;     // events already printed
 static uint32_t g_tracePollMs = 0;
+static Terminal* g_traceTerm  = &g_usb;  // the terminal that turned tracing on
 
 static const AnimStep* progStep(uint8_t i) {
     const StationProgram* p = AnimationEngine::program();
@@ -915,18 +944,18 @@ static const char* stepLabel(uint8_t i) {
 }
 
 static void printEvent(const AnimEvent& e, uint8_t nSteps) {
-    Serial.printf("[%8.2f s] ", e.atMs * 0.001f);
+    out().printf("[%8.2f s] ", e.atMs * 0.001f);
     switch (e.cause) {
     case StepEnd::START:
-        Serial.printf("step %u/%u %-14s <- show started\r\n",
+        out().printf("step %u/%u %-14s <- show started\r\n",
                       e.toStep + 1, nSteps, stepLabel(e.toStep));
         break;
     case StepEnd::STOPPED:
-        Serial.printf("show stopped in step %u/%u %s after %.1f s\r\n",
+        out().printf("show stopped in step %u/%u %s after %.1f s\r\n",
                       e.fromStep + 1, nSteps, stepLabel(e.fromStep), e.heldMs * 0.001f);
         break;
     default:
-        Serial.printf("step %u/%u %-14s <- step %u %s after %.1f s%s\r\n",
+        out().printf("step %u/%u %-14s <- step %u %s after %.1f s%s\r\n",
                       e.toStep + 1, nSteps, stepLabel(e.toStep),
                       e.fromStep + 1, stepEndName(e.cause), e.heldMs * 0.001f,
                       (e.cause == StepEnd::TIMEOUT)
@@ -939,9 +968,9 @@ static void printEvent(const AnimEvent& e, uint8_t nSteps) {
 // move shows the speed it really gets: the step's (or traversevel), scaled
 // by intensity, floored like the engine, then capped by maxvel.
 static void printStepCommands(const AnimStep& st, uint8_t intensity) {
-    Serial.print("commands  :");
+    out().print("commands  :");
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-        Serial.printf(" m%u ", m + 1);
+        out().printf(" m%u ", m + 1);
         switch (st.act[m]) {
             case AnimAct::POSITION: {
                 const MotorSettings& ms = Settings::d.motor[m];
@@ -950,69 +979,70 @@ static void printStepCommands(const AnimStep& st, uint8_t intensity) {
                 float vel   = max(5.0f, base * scale);
                 bool capped = ms.maxVelDps > 0.0f && vel > ms.maxVelDps;
                 if (capped) vel = ms.maxVelDps;
-                Serial.printf("pos %.1f deg @ %.0f deg/s%s", st.deg[m], vel,
+                out().printf("pos %.1f deg @ %.0f deg/s%s", st.deg[m], vel,
                               capped ? " (maxvel cap)" : "");
                 break;
             }
-            case AnimAct::VELOCITY: Serial.printf("vel %.1f deg/s", st.deg[m]);   break;
-            case AnimAct::DUTY:     Serial.printf("duty %+.0f%%", st.deg[m]);     break;
-            case AnimAct::STOP:     Serial.print("stop");                        break;
-            default:                Serial.print("idle");                        break;
+            case AnimAct::VELOCITY: out().printf("vel %.1f deg/s", st.deg[m]);   break;
+            case AnimAct::DUTY:     out().printf("duty %+.0f%%", st.deg[m]);     break;
+            case AnimAct::STOP:     out().print("stop");                        break;
+            default:                out().print("idle");                        break;
         }
-        if (st.fixedSpeed[m]) Serial.print(" (fixed)");
-        Serial.print(" |");
+        if (st.fixedSpeed[m]) out().print(" (fixed)");
+        out().print(" |");
     }
     for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
-        if (st.servoAct[v] == ServoAct::MOVE) Serial.printf(" s%u %.0f deg", v + 3, st.servoDeg[v]);
-        else                                  Serial.printf(" s%u hold", v + 3);
-        if (v + 1 < Board::NUM_SERVOS) Serial.print(" |");
+        if (st.servoAct[v] == ServoAct::MOVE) out().printf(" s%u %.0f deg", v + 3, st.servoDeg[v]);
+        else                                  out().printf(" s%u hold", v + 3);
+        if (v + 1 < Board::NUM_SERVOS) out().print(" |");
     }
-    Serial.println();
+    out().println();
 }
 
 // The step's end condition, with live progress toward it.
 static void printStepWait(const AnimStep& st, const Snapshot& s) {
     const float tmoS = s.animStepTimeoutMs * 0.001f;
     if (st.durationMs == ANIM_FOREVER) {
-        Serial.println("ends      : never (continuous motion)");
+        out().println("ends      : never (continuous motion)");
         return;
     }
     if (st.durationMs > 0) {
-        Serial.printf("ends      : timer %.1f / %.1f s\r\n",
+        out().printf("ends      : timer %.1f / %.1f s\r\n",
                       s.animStepElapsedMs * 0.001f, st.durationMs * 0.001f);
         return;
     }
     if (st.passMotor >= 1 && st.passMotor <= Board::NUM_MOTORS) {
         uint8_t m = st.passMotor - 1;
-        Serial.printf("ends      : when m%u passes %.1f deg (now %.1f, heading to %.1f)"
+        out().printf("ends      : when m%u passes %.1f deg (now %.1f, heading to %.1f)"
                       " | timeout in %.1f s\r\n",
                       m + 1, st.passDeg, s.motor[m].posDeg, st.deg[m], tmoS);
         return;
     }
-    Serial.printf("ends      : when every channel below arrives | timeout in %.1f s\r\n", tmoS);
+    out().printf("ends      : when every channel below arrives | timeout in %.1f s\r\n", tmoS);
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         if (st.act[m] != AnimAct::POSITION) continue;
         const MotorSettings& ms = Settings::d.motor[m];
         float target = constrain(st.deg[m], ms.travelMinDeg, ms.travelMaxDeg);
         if (ms.encoderType == (uint8_t)EncoderType::NONE) {
-            Serial.printf("            m%u no encoder - not waited on\r\n", m + 1);
+            out().printf("            m%u no encoder - not waited on\r\n", m + 1);
             continue;
         }
         bool at = fabsf(s.motor[m].posDeg - target) <= AnimationEngine::kArriveTolDeg;
-        Serial.printf("            m%u %8.1f -> %8.1f deg  %s%s\r\n", m + 1,
+        out().printf("            m%u %8.1f -> %8.1f deg  %s%s\r\n", m + 1,
                       s.motor[m].posDeg, target, at ? "arrived" : "waiting",
                       (target != st.deg[m]) ? "  (clamped to travel limits)" : "");
     }
     for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
         if (st.servoAct[v] != ServoAct::MOVE) continue;
         bool at = fabsf(s.servoActual[v] - s.servoTarget[v]) < 0.5f;
-        Serial.printf("            s%u %8.1f -> %8.1f deg  %s\r\n", v + 3,
+        out().printf("            s%u %8.1f -> %8.1f deg  %s\r\n", v + 3,
                       s.servoActual[v], s.servoTarget[v], at ? "arrived" : "waiting");
     }
 }
 
-void Console::pollAnimTrace() {
+void Console::pollAnimTrace(bool usbConnected) {
     if (!g_animTrace) return;
+    if (g_traceTerm == &g_usb && !usbConnected) return;
     uint32_t now = millis();
     if (now - g_tracePollMs < 20) return;          // the snapshot is 200 Hz anyway
     g_tracePollMs = now;
@@ -1020,10 +1050,11 @@ void Console::pollAnimTrace() {
     Snapshot s = SharedState::read();
     if (s.animEventSeq == g_traceSeq) return;
 
-    Serial.print("\r\x1b[K");                      // clear the prompt line
+    g_term = g_traceTerm;
+    out().print("\r\x1b[K");                      // clear the prompt line
     uint32_t pending = s.animEventSeq - g_traceSeq;
     if (pending > ANIM_LOG_LEN) {
-        Serial.printf("(%lu step changes missed)\r\n",
+        out().printf("(%lu step changes missed)\r\n",
                       (unsigned long)(pending - ANIM_LOG_LEN));
         g_traceSeq = s.animEventSeq - ANIM_LOG_LEN;
     }
@@ -1031,75 +1062,79 @@ void Console::pollAnimTrace() {
         printEvent(s.animEvents[g_traceSeq % ANIM_LOG_LEN], s.animSteps);
     }
     printPrompt();                                 // restore anything typed
-    for (uint8_t i = 0; i < g_len; i++) Serial.print(g_line[i]);
+    if (g_term->echo) {
+        for (uint8_t i = 0; i < g_term->len; i++) out().print(g_term->line[i]);
+    }
+    g_term = &g_usb;
 }
 
 void Console::cmdAnim(int argc, char** argv) {
     if (argc >= 3 && strcasecmp(argv[1], "trace") == 0) {
         g_animTrace = (strcasecmp(argv[2], "on") == 0);
+        g_traceTerm = g_term;
         g_traceSeq  = SharedState::read().animEventSeq;   // only new changes
-        Serial.println(g_animTrace
+        out().println(g_animTrace
             ? "anim trace on - every step change prints here; 'anim trace off' to stop"
             : "anim trace off");
         return;
     }
-    if (argc >= 2) { Serial.println("usage: anim  |  anim trace on|off"); return; }
+    if (argc >= 2) { out().println("usage: anim  |  anim trace on|off"); return; }
 
     Snapshot s = SharedState::read();
     // System state first: nothing below matters if the machine is not in an
     // operating state, and that is the usual reason for "no motion".
-    Serial.printf("state     : %s", sysStateName(s.state));
+    out().printf("state     : %s", sysStateName(s.state));
     if (s.state == SysState::FAULT) {
-        Serial.print("  <- ");
+        out().print("  <- ");
         printFaultNames(s.faultsActive ? s.faultsActive : s.faultsLatched);
-        Serial.print(s.faultsActive ? " (active) - fix, then 'fault ack'"
+        out().print(s.faultsActive ? " (active) - fix, then 'fault ack'"
                                     : " (cleared) - 'fault ack' to resume");
     }
-    Serial.println();
-    Serial.printf("station   : %u (%s)\r\n", Settings::d.stationId,
+    out().println();
+    out().printf("station   : %u (%s)\r\n", Settings::d.stationId,
                   AnimationEngine::programName());
     if (!AnimationEngine::hasProgram()) {
-        Serial.println("            no program for this station id - motors stay idle");
-        Serial.print("            defined stations:");
+        out().println("            no program for this station id - motors stay idle");
+        out().print("            defined stations:");
         for (uint8_t i = 0; i < stations_count(); i++) {
             const StationProgram* p = stations_at(i);
-            Serial.printf(" %u=%s", p->stationId, p->name);
+            out().printf(" %u=%s", p->stationId, p->name);
         }
-        Serial.println();
+        out().println();
     } else if (!s.animStepRunning) {
-        Serial.printf("program   : not running - starts at step 1/%u %s when the show runs\r\n",
+        out().printf("program   : not running - starts at step 1/%u %s when the show runs\r\n",
                       s.animSteps, stepLabel(0));
     } else if (const AnimStep* st = progStep(s.animStep)) {
-        Serial.printf("step      : %u/%u %s - %.1f s in\r\n", s.animStep + 1,
+        out().printf("step      : %u/%u %s - %.1f s in\r\n", s.animStep + 1,
                       s.animSteps, stepLabel(s.animStep), s.animStepElapsedMs * 0.001f);
         printStepCommands(*st, s.animIntensity);
         printStepWait(*st, s);
     }
-    Serial.printf("show      : %s intensity %u%%%s\r\n",
+    out().printf("show      : %s intensity %u%%%s\r\n",
                   animStateName(s.animState), s.animIntensity,
                   AnimComSlave::controlSimulated()
                       ? "  [bench override - 'sim anim off' to release]" : "");
-    Serial.printf("autorun   : %s (master silent -> %s)\r\n",
+    out().printf("autorun   : %s (master silent -> %s)\r\n",
                   Settings::d.autoRun ? "on" : "off",
                   Settings::d.autoRun ? "perform locally"
                                       : "stay as last commanded");
-    Serial.printf("link      : %s%s | rx %lu frames, crc errs %lu, seq gaps %lu\r\n",
+    out().printf("link      : %s%s | rx %lu frames, crc errs %lu, seq gaps %lu\r\n",
                   s.linkOnline ? "ONLINE" : "offline (running locally)",
                   AnimComSlave::linkSimulated() ? " [simulated]" : "",
                   (unsigned long)s.animRxFrames,
                   (unsigned long)s.animCrcErrors,
                   (unsigned long)s.animSeqGaps);
     for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
-        Serial.printf("servo %u   : target %.1f deg, at %.1f deg\r\n",
+        out().printf("servo %u   : target %.1f deg, at %.1f deg\r\n",
                       v + 3, s.servoTarget[v], s.servoActual[v]);
     }
 
     // Recent history, oldest first - enough to see the last cycle or two.
     uint32_t n = min(s.animEventSeq, (uint32_t)ANIM_LOG_LEN);
     if (n == 0) return;
-    Serial.printf("recent    : (live with 'anim trace on')\r\n");
+    out().printf("recent    : (live with 'anim trace on')\r\n");
     for (uint32_t q = s.animEventSeq - n; q != s.animEventSeq; q++) {
-        Serial.print("  ");
+        out().print("  ");
         printEvent(s.animEvents[q % ANIM_LOG_LEN], s.animSteps);
     }
 }
@@ -1108,72 +1143,72 @@ void Console::cmdSim(int argc, char** argv) {
     if (argc >= 3 && strcasecmp(argv[1], "link") == 0) {
         bool on = (strcasecmp(argv[2], "on") == 0);
         AnimComSlave::simulateLink(on);
-        Serial.printf("sim: master link forced %s\r\n", on ? "ONLINE" : "off (real link only)");
+        out().printf("sim: master link forced %s\r\n", on ? "ONLINE" : "off (real link only)");
         return;
     }
     if (argc >= 3 && strcasecmp(argv[1], "anim") == 0) {
         uint8_t intensity = (argc >= 4) ? (uint8_t)atoi(argv[3]) : 100;
         if (strcasecmp(argv[2], "off") == 0) {
             AnimComSlave::releaseControl();
-            Serial.println("sim: released - the master's own show commands apply again");
+            out().println("sim: released - the master's own show commands apply again");
             return;
         }
-        if      (strcasecmp(argv[2], "run")  == 0) { AnimComSlave::simulateControl(ANIMCOM_STATE_RUN_AUTO, 0, intensity); Serial.printf("sim: RUN at %u%%\r\n", intensity); }
-        else if (strcasecmp(argv[2], "stop") == 0) { AnimComSlave::simulateControl(ANIMCOM_STATE_STOP, 0, intensity);     Serial.println("sim: STOP"); }
-        else { Serial.println("usage: sim anim run|stop|off [intensity]"); return; }
+        if      (strcasecmp(argv[2], "run")  == 0) { AnimComSlave::simulateControl(ANIMCOM_STATE_RUN_AUTO, 0, intensity); out().printf("sim: RUN at %u%%\r\n", intensity); }
+        else if (strcasecmp(argv[2], "stop") == 0) { AnimComSlave::simulateControl(ANIMCOM_STATE_STOP, 0, intensity);     out().println("sim: STOP"); }
+        else { out().println("usage: sim anim run|stop|off [intensity]"); return; }
 
         // The show state only produces motion from an operating state - say
         // so rather than letting the operator watch a motionless motor.
         SysState st = StateMachine::state();
         if (st != SysState::ONLINE_REMOTE_OP && st != SysState::OFFLINE_LOCAL_OP) {
-            Serial.printf("note: state is %s - no motion until it reaches REMOTE/LOCAL%s\r\n",
+            out().printf("note: state is %s - no motion until it reaches REMOTE/LOCAL%s\r\n",
                           sysStateName(st),
                           (st == SysState::FAULT) ? " (try 'fault ack')" : "");
         }
         return;
     }
-    Serial.println("usage: sim link on|off          force the master link online for bench tests");
-    Serial.println("       sim anim run|stop [pct]  inject a show command (overrides the master)");
-    Serial.println("       sim anim off             release the override back to the master");
+    out().println("usage: sim link on|off          force the master link online for bench tests");
+    out().println("       sim anim run|stop [pct]  inject a show command (overrides the master)");
+    out().println("       sim anim off             release the override back to the master");
 }
 
 void Console::cmdPreset(int argc, char** argv) {
     if (argc < 2) {
-        Serial.println("available motor profiles:");
+        out().println("available motor profiles:");
         for (uint8_t i = 0; i < motorProfiles_count(); i++) {
             const MotorProfile* p = motorProfiles_at(i);
-            Serial.printf("  %-16s %s\r\n", p->name, p->summary);
+            out().printf("  %-16s %s\r\n", p->name, p->summary);
         }
-        Serial.println("usage: preset <name> m1|m2      (RAM only - 'cfg save' to persist)");
+        out().println("usage: preset <name> m1|m2      (RAM only - 'cfg save' to persist)");
         return;
     }
-    if (argc < 3) { Serial.println("usage: preset <name> m1|m2"); return; }
+    if (argc < 3) { out().println("usage: preset <name> m1|m2"); return; }
 
     const MotorProfile* p = motorProfiles_find(argv[1]);
-    if (!p) { Serial.printf("unknown profile '%s' - type 'preset' to list\r\n", argv[1]); return; }
+    if (!p) { out().printf("unknown profile '%s' - type 'preset' to list\r\n", argv[1]); return; }
 
     uint8_t m;
     if      (strcasecmp(argv[2], "m1") == 0) m = 0;
     else if (strcasecmp(argv[2], "m2") == 0) m = 1;
-    else { Serial.println("motor must be m1 or m2"); return; }
+    else { out().println("motor must be m1 or m2"); return; }
 
     // Refuse while something could be driving the motor: a profile swap
     // changes counts-per-degree and travel limits under a live control loop.
     Snapshot snap = SharedState::read();
     if (StateMachine::state() == SysState::MANUAL_LOCAL_OP) {
-        Serial.println("refused - leave manual mode first ('manual off')");
+        out().println("refused - leave manual mode first ('manual off')");
         return;
     }
     if (snap.animState == ANIMCOM_STATE_RUN_AUTO) {
-        Serial.println("refused - the animation is running ('sim anim stop')");
+        out().println("refused - the animation is running ('sim anim stop')");
         return;
     }
 
     Settings::d.motor[m] = p->settings;
-    Serial.printf("m%u loaded from profile '%s'\r\n", m + 1, p->name);
-    Serial.printf("  %s\r\n", p->summary);
-    Serial.println("  review with 'cfg show m<n>', then 'cfg save' to persist");
-    Serial.printf("  homeonstart is off - turn it on once m%u polarity and switch are verified\r\n",
+    out().printf("m%u loaded from profile '%s'\r\n", m + 1, p->name);
+    out().printf("  %s\r\n", p->summary);
+    out().println("  review with 'cfg show m<n>', then 'cfg save' to persist");
+    out().printf("  homeonstart is off - turn it on once m%u polarity and switch are verified\r\n",
                   m + 1);
 }
 
@@ -1181,7 +1216,7 @@ void Console::cmdEstop(int argc, char** argv) {
     (void)argc; (void)argv;
     // Read-only since Phase 2: the state machine drives this line every tick.
     // To see it change, walk the states (fault raise/ack, manual, sim link).
-    Serial.printf("E-stop line: %s (owned by state machine, state %s)\r\n",
+    out().printf("E-stop line: %s (owned by state machine, state %s)\r\n",
                   EstopOutput::halted() ? "HALT" : "PERMIT",
                   sysStateName(StateMachine::state()));
 }

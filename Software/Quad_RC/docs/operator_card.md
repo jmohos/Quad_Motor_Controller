@@ -98,6 +98,19 @@ sim link on | off         pretend the master is present
 Text after `#` is ignored, so configuration blocks from the setup guide can
 be pasted straight in.
 
+**Over RS485, without the USB cable.** Unplug the animation controller (only
+one master may drive the bus), connect a USB-RS485 adapter to the station
+bus, and address the station by its ID:
+
+```
+python scripts/rs485_console.py COM13 --station 5                interactive
+python scripts/rs485_console.py COM13 --station 5 -c "cfg show"  one command, then exit
+```
+
+Every command works as over USB. A station answers only frames addressed to
+it, and console traffic does not count as the master being present, so the
+station keeps performing (or not) exactly as before you connected.
+
 ---
 
 ## When something is wrong

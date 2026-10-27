@@ -59,8 +59,8 @@ constexpr uint8_t KNOB_B   = 13;
 constexpr uint8_t KNOB_BTN = 14;   // LOW = pressed
 
 // --- AnimCom RS485 (UART0, isolated transceiver, half duplex slave) ----------
-constexpr uint8_t  RS485_DE = 15;   // HIGH = drive bus; held LOW as RX-only slave
-constexpr uint8_t  RS485_TX = 16;
+constexpr uint8_t  RS485_DE = 15;   // HIGH = drive bus (replies only); LOW = listen
+constexpr uint8_t  RS485_TX = 16;   // also SPI0's default MISO - see Tft::begin()
 constexpr uint8_t  RS485_RX = 17;
 constexpr uint32_t RS485_BAUD = 115200;
 
