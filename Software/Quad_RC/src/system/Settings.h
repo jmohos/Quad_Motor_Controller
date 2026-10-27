@@ -134,6 +134,9 @@ public:
     // save() stalls core 1 for the flash write; the control loop consumes
     // this flag to skip its overrun fault for that deliberate stall.
     static bool consumeFlashStall();
+    // For other flash writers (RemoteUpdate's LittleFS staging): call just
+    // before the write, so the stall it causes is excused the same way.
+    static void noteFlashStall();
 
 private:
     static LoadResult _loadResult;

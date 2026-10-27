@@ -111,6 +111,21 @@ Every command works as over USB. A station answers only frames addressed to
 it, and console traffic does not count as the master being present, so the
 station keeps performing (or not) exactly as before you connected.
 
+**Load a new program over RS485**, same connection. Stop the show first
+(`manual on` over the remote console); from the moment the station accepts
+the image until it reboots, every motor coasts, so park anything that needs
+holding torque.
+
+```
+pio run                                                   build
+python scripts/rs485_flash.py COM13 --station 5           send the last build (~20 s)
+```
+
+The station checks the image (length, CRC, that it is this firmware) before
+staging it, and installs it on reboot; a power cut at any point leaves it
+runnable. There is no rollback - a build that cannot run RS485 needs USB to
+recover - so prove each build on a bench board over USB first.
+
 ---
 
 ## When something is wrong

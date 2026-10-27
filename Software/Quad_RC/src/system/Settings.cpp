@@ -10,6 +10,10 @@ uint16_t Settings::_migratedFrom = 0;
 static constexpr int kEepromSize = 1024;   // > sizeof(SettingsData), room to grow
 static volatile bool s_flashStalled = false;
 
+void Settings::noteFlashStall() {
+    s_flashStalled = true;
+}
+
 bool Settings::consumeFlashStall() {
     bool was = s_flashStalled;
     s_flashStalled = false;

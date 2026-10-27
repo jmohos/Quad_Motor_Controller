@@ -1,6 +1,7 @@
 #include "AnimComSlave.h"
 #include <hardware/gpio.h>
 #include "RemoteConsole.h"
+#include "RemoteUpdate.h"
 #include "../board/Board.h"
 #include "../system/Faults.h"
 #include "../system/Settings.h"
@@ -65,6 +66,7 @@ void AnimComSlave::poll() {
     while (Serial1.available()) {
         processByte((uint8_t)Serial1.read());
     }
+    RemoteUpdate::poll(millis());
     republish();   // keeps the link-timeout evaluation current
 }
 
@@ -182,6 +184,19 @@ void AnimComSlave::dispatchFrame() {
         return;
     }
     _consoleSeqValid = false;   // see handleConsoleIn()
+
+    if (_frame.msg_type >= ANIMCOM_MSG_UPDATE_BEGIN &&
+        _frame.msg_type <= ANIMCOM_MSG_UPDATE_ABORT) {
+        if (_frame.station_id != Settings::d.stationId) return;
+        uint8_t reply[8];
+        int n = RemoteUpdate::handle(_frame.msg_type, _frame.payload, _frame.payload_len, reply);
+        if (n >= 0) sendReply(_frame.msg_type | ANIMCOM_REPLY, reply, (uint8_t)n);
+        if (_frame.msg_type == ANIMCOM_MSG_UPDATE_COMMIT && n == 1 && reply[0] == ANIMCOM_UPD_OK) {
+            delay(20);                // let the master see the reply first
+            rp2040.reboot();          // the OTA loader installs the staged image
+        }
+        return;
+    }
 
     _show.lastFrameMs = millis();
 
