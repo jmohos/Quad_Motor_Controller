@@ -83,6 +83,17 @@ when done.
 - **There is no rollback.** A build that cannot run RS485 needs USB to
   recover, so prove every build on a bench board over USB first.
 
+### Changing a station's ID
+
+```
+python scripts/rs485_console.py COM13 --station 5 -c "cfg set station 7" -c "cfg save" -c "reboot"
+```
+
+The new ID takes effect at the reboot, not when it is set: until then the
+station keeps answering on its old ID (and `status` shows both), so the same
+session can save it. Afterwards, connect with `--station 7`. The same holds
+over USB and from the knob's Settings screen.
+
 ### Gotchas
 
 - PlatformIO's **Upload** button always flashes over USB, never RS485.

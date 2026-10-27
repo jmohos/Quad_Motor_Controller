@@ -6,6 +6,7 @@
 SettingsData Settings::d;
 Settings::LoadResult Settings::_loadResult = Settings::LoadResult::DEFAULTED;
 uint16_t Settings::_migratedFrom = 0;
+uint8_t  Settings::_bootStationId = 0;
 
 static constexpr int kEepromSize = 1024;   // > sizeof(SettingsData), room to grow
 static volatile bool s_flashStalled = false;
@@ -32,6 +33,7 @@ void Settings::begin() {
     } else {
         _loadResult = LoadResult::LOADED;
     }
+    _bootStationId = d.stationId;
 }
 
 // --- historical layouts, kept verbatim so any older board migrates --------
