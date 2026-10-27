@@ -23,8 +23,11 @@
  * and msg_type is the request's type | ANIMCOM_REPLY. Every other station
  * drops the frame on its station_id, exactly as for traffic to a neighbour.
  *
- * Only one master may drive the bus at a time: the laptop tools stand in
- * for the animation controller, they do not share the bus with it.
+ * Only one master may drive the bus at a time. Each station has its own
+ * RS485 run back to the animation controller's splitter; for maintenance
+ * the station's cable is moved to a laptop's USB-RS485 adapter, and the
+ * laptop tools stand in for the controller. The controller itself never
+ * sends maintenance traffic.
  */
 
 #ifdef __cplusplus

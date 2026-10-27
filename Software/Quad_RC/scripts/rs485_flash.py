@@ -4,8 +4,8 @@
     python scripts/rs485_flash.py COM13 --station 5 path/to/firmware.bin
 
 Defaults to this project's last build (.pio/build/rpipico_rc/firmware.bin).
-As with rs485_console.py, unplug the animation controller first - only one
-master may drive the bus.
+As with rs485_console.py, move the station's RS485 cable from the splitter
+to the USB-RS485 adapter first - only one master may drive the bus.
 
 The station must be idle: no show step running, no axis homing ('manual on'
 over the remote console is the easy way). From the moment it accepts the

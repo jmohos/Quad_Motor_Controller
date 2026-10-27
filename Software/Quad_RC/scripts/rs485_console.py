@@ -1,8 +1,8 @@
 """Remote console for a Quad Motor Controller station over the AnimCom RS485 bus.
 
-Stands in for the animation controller: connect a USB-RS485 adapter to the
-station bus with the animation controller unplugged (only one master may drive
-the bus), then talk to one station's console exactly as over USB.
+Stands in for the animation controller: unplug the station's RS485 cable from
+the splitter and connect it to a USB-RS485 adapter instead (only one master
+may drive the bus), then talk to the station's console exactly as over USB.
 
     python scripts/rs485_console.py COM12 --station 5
     python scripts/rs485_console.py COM12 --station 5 -c "cfg show" -c "status"
@@ -185,7 +185,7 @@ def run_interactive(bus, poll_s):
         silent = 0 if answered else silent + 1
         if silent == 20:
             print(f"\n[no reply from station {bus.station} - check wiring, ID, "
-                  "and that the animation controller is unplugged]")
+                  "and that the station is off the splitter]")
         time.sleep(poll_s)
 
 
