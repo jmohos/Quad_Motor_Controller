@@ -118,6 +118,15 @@ public:
     static SettingsData d;         // live working copy; persist with save()
 
     static void begin();           // load; on failure apply defaults + raise fault
+
+    // The station ID this boot runs as: d.stationId as loaded, fixed until
+    // the next boot - like the motor types, and the animation program it
+    // selects. Changing the setting over the RS485 console must not move the
+    // station out from under the session that changed it, so the bus, the
+    // display and the console all use this; a new ID applies after
+    // 'cfg save' and a reboot.
+    static uint8_t activeStationId()  { return _bootStationId; }
+    static bool    stationIdPending() { return d.stationId != _bootStationId; }
     static bool load();            // true if flash content was valid
     static void save();            // write d to flash (multicore-safe)
     static void defaults();        // factory values into d (RAM only)
@@ -141,6 +150,7 @@ public:
 private:
     static LoadResult _loadResult;
     static uint16_t   _migratedFrom;
+    static uint8_t    _bootStationId;
 
 public:
     static constexpr uint32_t kMagic   = 0x514D4332u;  // "QMC2"

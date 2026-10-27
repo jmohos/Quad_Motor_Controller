@@ -83,7 +83,7 @@ void Ui::render(bool force) {
 
     if (scr->showsChrome()) {
         char right[12];
-        snprintf(right, sizeof(right), "ST%u", Settings::d.stationId);
+        snprintf(right, sizeof(right), "ST%u", Settings::activeStationId());
         Tft::banner(sysStateName(s.state), right, Theme::stateColor(s.state));
 
         char title[22];

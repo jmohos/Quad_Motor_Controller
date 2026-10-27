@@ -176,6 +176,16 @@ static void warnEncInvert(const char* key) {
     out().println("  leads, or swap the motor leads. encinvert applies to bts7960 only.");
 }
 
+// The station keeps answering on its boot-time ID (Settings::activeStationId),
+// so a session on the RS485 console survives changing it - say when it applies.
+static void noteStationId(const char* key) {
+    if (strcmp(key, "station") != 0) return;
+    if (Settings::stationIdPending()) {
+        out().printf("  note: still station %u until reboot - 'cfg save' then 'reboot' to become %u\r\n",
+                     Settings::activeStationId(), Settings::d.stationId);
+    }
+}
+
 static void warnHomingConsistency(const char* key) {
     if (!strstr(key, "home")) return;
     uint8_t m = (key[1] == '2') ? 1 : 0;
@@ -335,7 +345,7 @@ void Console::printBanner() {
     out().println();
     out().printf("%s v%s\r\n", g_fwName, g_fwVer);
     out().printf("station %u | state %s | type 'help'\r\n",
-                  Settings::d.stationId, sysStateName(s.state));
+                  Settings::activeStationId(), sysStateName(s.state));
 
     // Losing or upgrading a stored configuration is never silent.
     switch (Settings::loadResult()) {
@@ -525,7 +535,11 @@ void Console::cmdStatus() {
     out().printf("%s v%s | up %lum%02lus\r\n", g_fwName, g_fwVer,
                   (unsigned long)(up / 60), (unsigned long)(up % 60));
     out().printf("state     : %s\r\n", sysStateName(s.state));
-    out().printf("station   : %u\r\n", Settings::d.stationId);
+    out().printf("station   : %u", Settings::activeStationId());
+    if (Settings::stationIdPending()) {
+        out().printf("  (set to %u - takes effect after save + reboot)", Settings::d.stationId);
+    }
+    out().println();
     out().printf("animcom   : %s | show %s %u%% | %s step %u/%u %s  (see 'anim')\r\n",
                   s.linkOnline ? "online" : "offline",
                   animStateName(s.animState), s.animIntensity,
@@ -698,6 +712,7 @@ void Console::cmdCfg(int argc, char** argv) {
             }
             warnHomingConsistency(g_fields[i].key);
             warnEncInvert(g_fields[i].key);
+            noteStationId(g_fields[i].key);
             return;
         }
         out().printf("unknown key '%s' - 'cfg show' lists keys\r\n", argv[2]);
@@ -1098,7 +1113,7 @@ void Console::cmdAnim(int argc, char** argv) {
                                     : " (cleared) - 'fault ack' to resume");
     }
     out().println();
-    out().printf("station   : %u (%s)\r\n", Settings::d.stationId,
+    out().printf("station   : %u (%s)\r\n", Settings::activeStationId(),
                   AnimationEngine::programName());
     if (!AnimationEngine::hasProgram()) {
         out().println("            no program for this station id - motors stay idle");

@@ -95,7 +95,7 @@ void AnimComSlave::processByte(uint8_t b) {
         break;
 
     case PS_STATION:
-        if (b == Settings::d.stationId || b == ANIMCOM_STATION_BCAST) {
+        if (b == Settings::activeStationId() || b == ANIMCOM_STATION_BCAST) {
             _frame.station_id = b;
             _ps = PS_SEQ;
         } else {
@@ -178,7 +178,7 @@ void AnimComSlave::dispatchFrame() {
     // counted as show-link activity.
     if (_frame.msg_type == ANIMCOM_MSG_CONSOLE_IN ||
         _frame.msg_type == ANIMCOM_MSG_CONSOLE_POLL) {
-        if (_frame.station_id != Settings::d.stationId) return;
+        if (_frame.station_id != Settings::activeStationId()) return;
         if (_frame.msg_type == ANIMCOM_MSG_CONSOLE_IN) handleConsoleIn();
         else { _consoleSeqValid = false; handleConsolePoll(); }
         return;
@@ -187,7 +187,7 @@ void AnimComSlave::dispatchFrame() {
 
     if (_frame.msg_type >= ANIMCOM_MSG_UPDATE_BEGIN &&
         _frame.msg_type <= ANIMCOM_MSG_UPDATE_ABORT) {
-        if (_frame.station_id != Settings::d.stationId) return;
+        if (_frame.station_id != Settings::activeStationId()) return;
         uint8_t reply[8];
         int n = RemoteUpdate::handle(_frame.msg_type, _frame.payload, _frame.payload_len, reply);
         if (n >= 0) sendReply(_frame.msg_type | ANIMCOM_REPLY, reply, (uint8_t)n);
@@ -294,7 +294,7 @@ void AnimComSlave::sendReply(uint8_t msgType, const uint8_t* payload, uint8_t le
     uint8_t buf[ANIMCOM_MAX_FRAME];
     buf[0] = ANIMCOM_SYNC0;
     buf[1] = ANIMCOM_SYNC1;
-    buf[2] = Settings::d.stationId;           // replies carry the sender's ID
+    buf[2] = Settings::activeStationId();     // replies carry the sender's ID
     buf[3] = _txSeq++;
     buf[4] = msgType;
     buf[5] = len;

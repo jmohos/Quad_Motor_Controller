@@ -37,7 +37,7 @@ void AnimationEngine::logEvent(uint32_t nowMs, StepEnd cause, uint8_t from, uint
 static constexpr uint32_t kArriveMarginMs = 1500;    // added to arrival timeout
 
 void AnimationEngine::begin() {
-    _prog = stations_find(Settings::d.stationId);
+    _prog = stations_find(Settings::activeStationId());
     reset();
 }
 

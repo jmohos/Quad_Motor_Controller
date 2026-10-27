@@ -855,7 +855,7 @@ m1.idle         = coast      # BTS: coast still BRAKES - driver enables are not 
 
 | Key                | Unit / values           | Applies to      | Meaning                                                                                                                    |
 |--------------------|-------------------------|-----------------|----------------------------------------------------------------------------------------------------------------------------|
-| `station`          | 1–254                   | both            | AnimCom RS485 station ID; selects the animation program                                                                    |
+| `station`          | 1–254                   | both            | AnimCom RS485 station ID; selects the animation program. Applies at the next reboot (after `cfg save`)                     |
 | `rcaddr`           | 128 default             | **roboclaw**    | Roboclaw packet-serial address                                                                                             |
 | `autorun`          | off, on                 | both            | off = stay as last commanded when the master is silent; on = perform locally                                               |
 | `endstophit`       | rehome, fault, warn, rest | both            | what to do when a homed axis strikes its switch                                                                            |

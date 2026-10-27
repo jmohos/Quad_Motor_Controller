@@ -549,7 +549,7 @@ public:
                    (unsigned long)s.animSeqGaps);
         Tft::rule(rowY(5) + 2);
         Tft::field(4, X0, rowY(6), 1, Theme::DATA, 21, "station   %9u",
-                   Settings::d.stationId);
+                   Settings::activeStationId());
         Tft::field(5, X0, rowY(7), 1, Theme::DATA, 21, "program %11s",
                    AnimationEngine::programName());
         Tft::field(6, X0, rowY(8), 1, Theme::DATA, 21, "autorun %11s",
