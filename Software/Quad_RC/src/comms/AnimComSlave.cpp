@@ -1,4 +1,6 @@
 #include "AnimComSlave.h"
+#include <hardware/gpio.h>
+#include "RemoteConsole.h"
 #include "../board/Board.h"
 #include "../system/Faults.h"
 #include "../system/Settings.h"
@@ -14,18 +16,36 @@ bool     AnimComSlave::_simLink = false;
 bool     AnimComSlave::_simControl = false;
 uint32_t AnimComSlave::_errWindowMs = 0;
 uint8_t  AnimComSlave::_errWindowCount = 0;
+uint8_t  AnimComSlave::_txSeq = 0;
+uint8_t  AnimComSlave::_lastConsoleSeq = 0;
+bool     AnimComSlave::_consoleSeqValid = false;
 
 // CRC/framing errors within one window before the link-quality warning.
 static constexpr uint8_t  kErrBurstCount    = 10;
 static constexpr uint32_t kErrWindowMs      = 2000;
 
+// Reply timing. The master's adapter needs a moment after its last stop bit
+// to stop driving the bus; two character times is ample at 115200. The
+// transceiver's driver is enabled within a few us of DE.
+static constexpr uint32_t kTurnaroundUs = 200;
+static constexpr uint32_t kDriverOnUs   = 10;
+// Console output frames sent per poll - bounds how long core 0 spends
+// transmitting (8 x 40 bytes = ~28 ms) before it gets back to its loop.
+static constexpr uint8_t  kMaxOutFramesPerPoll = 8;
+
 void AnimComSlave::begin() {
     pinMode(Board::RS485_DE, OUTPUT);
-    digitalWrite(Board::RS485_DE, LOW);        // receive-only slave
+    digitalWrite(Board::RS485_DE, LOW);        // listen unless replying
 
     Serial1.setTX(Board::RS485_TX);
     Serial1.setRX(Board::RS485_RX);
+    // Room for a burst of full frames while core 0 is busy (TFT redraws):
+    // the default 32-byte queue overflows in under 3 ms at 115200.
+    Serial1.setFIFOSize(512);
     Serial1.begin(Board::RS485_BAUD);
+    // DE also disables the receiver (RE is tied to it), which can leave RX
+    // floating while we transmit - hold it at the idle level.
+    gpio_pull_up(Board::RS485_RX);
 
     _show = AnimShowState{};
     _show.state = ANIMCOM_STATE_STOP;
@@ -149,8 +169,21 @@ void AnimComSlave::processByte(uint8_t b) {
 }
 
 void AnimComSlave::dispatchFrame() {
-    _show.lastFrameMs = millis();
     _show.rxFrames++;
+
+    // Maintenance traffic: answered only when addressed to us alone (a reply
+    // to a broadcast would have every station talking at once), and never
+    // counted as show-link activity.
+    if (_frame.msg_type == ANIMCOM_MSG_CONSOLE_IN ||
+        _frame.msg_type == ANIMCOM_MSG_CONSOLE_POLL) {
+        if (_frame.station_id != Settings::d.stationId) return;
+        if (_frame.msg_type == ANIMCOM_MSG_CONSOLE_IN) handleConsoleIn();
+        else { _consoleSeqValid = false; handleConsolePoll(); }
+        return;
+    }
+    _consoleSeqValid = false;   // see handleConsoleIn()
+
+    _show.lastFrameMs = millis();
 
     switch (_frame.msg_type) {
 
@@ -207,4 +240,58 @@ void AnimComSlave::dispatchFrame() {
     default:
         break;
     }
+}
+
+// --- remote console ----------------------------------------------------------
+
+void AnimComSlave::handleConsoleIn() {
+    // A retry of the frame we already applied (our ack was lost) is acked
+    // again but not re-applied, so a command never runs twice. A retry
+    // follows its original directly, so a repeat is the same seq with no
+    // other frame in between - the seq alone wraps every 256 frames, well
+    // within a session of polling.
+    bool repeat = _consoleSeqValid && _frame.seq == _lastConsoleSeq;
+    if (!repeat) {
+        RemoteConsole::port().pushInput(_frame.payload, _frame.payload_len);
+        _lastConsoleSeq  = _frame.seq;
+        _consoleSeqValid = true;
+    }
+    uint8_t ack = _frame.seq;
+    sendReply(ANIMCOM_MSG_CONSOLE_IN | ANIMCOM_REPLY, &ack, 1);
+}
+
+void AnimComSlave::handleConsolePoll() {
+    RemoteConsole& rc = RemoteConsole::port();
+    uint8_t payload[ANIMCOM_MAX_PAYLOAD];
+    uint8_t frames = 0;
+    bool last;
+    do {
+        uint8_t n = (uint8_t)rc.takeOutput(&payload[1], ANIMCOM_MAX_PAYLOAD - 1);
+        frames++;
+        bool more = rc.pendingOutput() != 0;
+        last = !more || frames >= kMaxOutFramesPerPoll;
+        payload[0] = (more ? ANIMCOM_CONSOLE_MORE : 0) | (last ? ANIMCOM_CONSOLE_END : 0);
+        sendReply(ANIMCOM_MSG_CONSOLE_POLL | ANIMCOM_REPLY, payload, (uint8_t)(n + 1));
+    } while (!last);
+}
+
+void AnimComSlave::sendReply(uint8_t msgType, const uint8_t* payload, uint8_t len) {
+    uint8_t buf[ANIMCOM_MAX_FRAME];
+    buf[0] = ANIMCOM_SYNC0;
+    buf[1] = ANIMCOM_SYNC1;
+    buf[2] = Settings::d.stationId;           // replies carry the sender's ID
+    buf[3] = _txSeq++;
+    buf[4] = msgType;
+    buf[5] = len;
+    memcpy(&buf[6], payload, len);
+    uint16_t crc = animcom_crc16(&buf[2], (uint8_t)(4u + len));
+    buf[6 + len] = (uint8_t)(crc >> 8);
+    buf[7 + len] = (uint8_t)(crc & 0xFF);
+
+    delayMicroseconds(kTurnaroundUs);         // let the master release the bus
+    digitalWrite(Board::RS485_DE, HIGH);
+    delayMicroseconds(kDriverOnUs);
+    Serial1.write(buf, (size_t)(8u + len));
+    Serial1.flush();                          // returns after the last stop bit
+    digitalWrite(Board::RS485_DE, LOW);
 }

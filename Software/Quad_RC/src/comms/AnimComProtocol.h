@@ -15,8 +15,16 @@
  *
  * Physical layer:
  *   RS485 half duplex, 115200 baud, 8N1, master to endpoints.
- *   Today the link is one-way; msg type 0x05 is reserved so station status
- *   reporting can be added later without renumbering (design notes).
+ *   Show control is one-way. A station transmits only to answer a request
+ *   addressed to it alone (never a broadcast), so the bus never has two
+ *   talkers. Msg type 0x05 stays reserved for station status reporting.
+ *
+ * Replies (station -> master): station_id is the REPLYING station's own ID
+ * and msg_type is the request's type | ANIMCOM_REPLY. Every other station
+ * drops the frame on its station_id, exactly as for traffic to a neighbour.
+ *
+ * Only one master may drive the bus at a time: the laptop tools stand in
+ * for the animation controller, they do not share the bus with it.
  */
 
 #ifdef __cplusplus
@@ -39,6 +47,29 @@ extern "C" {
 #define ANIMCOM_MSG_MANUAL_SINGLE   0x03u
 #define ANIMCOM_MSG_MANUAL_BULK     0x04u
 #define ANIMCOM_MSG_STATUS_REPORT   0x05u   /* reserved: station -> master */
+#define ANIMCOM_MSG_CONSOLE_IN      0x06u   /* typed text for the console */
+#define ANIMCOM_MSG_CONSOLE_POLL    0x07u   /* ask for buffered console output */
+
+#define ANIMCOM_REPLY               0x80u   /* msg_type flag on station replies */
+
+/*
+ * Remote console. These frames are maintenance traffic: they do not count
+ * as show-link activity, so a laptop polling a station leaves it in local
+ * mode rather than handing its show to a "master" that sends no show state.
+ *
+ * CONSOLE_IN (0x06) -- 1..32 bytes of text, fed to the console as if typed.
+ *   Lines end in '\r'. Reply 0x86, payload [0] = the request's seq, so the
+ *   sender can retry a lost frame. A retry must reuse the seq and be the
+ *   very next frame sent; it is then acked again but not re-applied.
+ *
+ * CONSOLE_POLL (0x07) -- no payload. Reply: a burst of one or more 0x87
+ *   frames, each [0] flags, [1..] text. ANIMCOM_CONSOLE_END marks the
+ *   burst's last frame; ANIMCOM_CONSOLE_MORE on it means output is still
+ *   buffered, so poll again straight away. An idle station answers one
+ *   frame with no text.
+ */
+#define ANIMCOM_CONSOLE_MORE        0x01u
+#define ANIMCOM_CONSOLE_END         0x02u
 
 /*
  * CONTROL_STATE payload (0x01) -- 3 bytes

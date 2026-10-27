@@ -13,8 +13,9 @@
 //  station keeps performing at its default intensity. A burst of CRC/framing
 //  errors raises the non-critical ANIMCOM ERRS warning.
 //
-//  Receive-only today: the DE pin is held low. Msg type 0x05 is reserved for
-//  future station-to-master status reporting.
+//  The DE pin is held low (listening) except while answering a request
+//  addressed to this station alone - remote console frames today. Msg type
+//  0x05 stays reserved for station-to-master status reporting.
 // =============================================================================
 #include <Arduino.h>
 #include "AnimComProtocol.h"
@@ -40,6 +41,11 @@ private:
     static void dispatchFrame();
     static void republish();
 
+    // Remote console (maintenance traffic - not show-link activity)
+    static void handleConsoleIn();
+    static void handleConsolePoll();
+    static void sendReply(uint8_t msgType, const uint8_t* payload, uint8_t len);
+
     enum ParseState : uint8_t {
         PS_SYNC0 = 0, PS_SYNC1, PS_STATION, PS_SEQ, PS_TYPE, PS_LEN,
         PS_PAYLOAD, PS_CRC_HI, PS_CRC_LO
@@ -56,4 +62,7 @@ private:
     static bool          _simControl;
     static uint32_t      _errWindowMs;
     static uint8_t       _errWindowCount;
+    static uint8_t       _txSeq;
+    static uint8_t       _lastConsoleSeq;
+    static bool          _consoleSeqValid;
 };
