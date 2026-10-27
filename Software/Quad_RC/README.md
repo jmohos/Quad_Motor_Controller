@@ -16,6 +16,87 @@ pio run -t upload       flash
 pio device monitor      console at 115200 - the prompt appears on connect
 ```
 
+## Console and programming over RS485
+
+A board can also be reached through its RS485 port, with no USB cable: the
+full console, and loading a new program. Each station has its own RS485 run
+back to the animation controller's splitter; for maintenance you move that
+cable to a laptop's USB-RS485 adapter, and the laptop stands in for the
+controller. (The controller itself never carries this traffic.)
+
+### Before the first time
+
+- **Each board needs one USB flash** of firmware from commit `4dfdde4` or
+  later (Upload button, USB cable). Older firmware cannot be programmed over
+  RS485 (`e28c3be` onwards has the console only; before that, neither).
+- **Use a PlatformIO terminal** in VS Code (Ctrl+Shift+P → *PlatformIO: New
+  Terminal*), in this folder. It puts `pio` and PlatformIO's Python, which
+  has pyserial, on the PATH.
+- **Find the adapter's COM port** with `python -m serial.tools.list_ports -v`.
+  An FTDI cable shows as `USB Serial Port (COMxx)`, `VID:PID=0403:6014`.
+
+### At the station
+
+1. Unplug the station's RS485 cable from the splitter and plug it into the
+   adapter.
+2. You need the station's ID (its `station` setting) - the number in its
+   [config file](configs/README.md). If you don't know it, ask the board:
+
+   ```
+   python scripts/rs485_console.py COM13 --find          prints the ID
+   ```
+
+   Or pass `--station auto` to either script below to find it and carry on.
+   It tries IDs 3-9 first (the Quad stations), so a station there answers
+   at once; a full sweep of 1-254 takes about 15 s.
+
+### Console
+
+```
+python scripts/rs485_console.py COM13 --station 5                       interactive
+python scripts/rs485_console.py COM13 --station 5 -c "status" -c "cfg show"   run, print, exit
+```
+
+Interactive works like the USB monitor; `exit` or Ctrl+C leaves. The station
+does not echo keystrokes - you see what you type in the terminal, and the
+output after Enter. Every console command works.
+
+### Programming
+
+```
+pio run                                                            1. build
+python scripts/rs485_console.py COM13 --station 5 -c "manual on"   2. stop the show
+python scripts/rs485_flash.py COM13 --station 5                    3. send the last build
+```
+
+The load takes about 20 s, then the station reboots and the tool reports the
+new version about 4 s later. `manual on` does not survive the reboot, so the
+station comes back in its normal mode. Move the cable back to the splitter
+when done.
+
+- **Every motor coasts** from the moment the station accepts the image until
+  it reboots (flash writes pause the control loop). Park anything that needs
+  holding torque first - the crane's anvil, for one.
+- The station checks the image - length, CRC, and that it is this firmware -
+  before staging it, and installs it on reboot. A power cut at any point
+  leaves it runnable.
+- **There is no rollback.** A build that cannot run RS485 needs USB to
+  recover, so prove every build on a bench board over USB first.
+
+### Gotchas
+
+- PlatformIO's **Upload** button always flashes over USB, never RS485.
+- PlatformIO's **serial monitor** on the adapter's port shows raw binary
+  frames, not the console - use `rs485_console.py`.
+- Only one program can hold a COM port: close the console script before
+  running the flash script.
+- No reply at all: check the COM port, that the station is off the splitter,
+  and A/B polarity; `--find` rules out a wrong station ID.
+
+The wire protocol (message types `0x06`/`0x07` for the console, `0x10`-`0x15`
+for program load) is documented in
+[`src/comms/AnimComProtocol.h`](src/comms/AnimComProtocol.h).
+
 ## Documentation
 
 | Document                                                            | Read it for                                      |
@@ -36,7 +117,7 @@ src/
 ├── motion/            closed-loop policy per channel, homing, supervision
 ├── system/            state machine, faults, settings, cross-core buses
 ├── animation/         station programs and the engine that plays them
-├── comms/             RS485 slave and the USB console
+├── comms/             RS485 slave, console (USB + RS485), RS485 program load
 └── ui/                display and knob
 legacy/                pre-rewrite firmware, not compiled - porting reference
 ```
@@ -58,6 +139,9 @@ is critical; `StateMachine` decides to stop.
   last command. Prove it with `hang` on the console.
 - **Losing the animation controller is not a fault.** The station either
   keeps performing or holds, per `autorun`.
+- A **program load over RS485** is refused while a show step runs or an axis
+  homes, and every motor coasts until the station reboots or the load is
+  abandoned.
 
 ## Settings
 
