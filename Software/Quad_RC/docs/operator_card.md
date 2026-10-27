@@ -98,9 +98,9 @@ sim link on | off         pretend the master is present
 Text after `#` is ignored, so configuration blocks from the setup guide can
 be pasted straight in.
 
-**Over RS485, without the USB cable.** Unplug the animation controller (only
-one master may drive the bus), connect a USB-RS485 adapter to the station
-bus, and address the station by its ID:
+**Over RS485, without the USB cable.** Unplug the station's RS485 cable from
+the splitter and plug it into a USB-RS485 adapter instead (only one master
+may drive the bus), then address the station by its ID:
 
 ```
 python scripts/rs485_console.py COM13 --station 5                interactive
