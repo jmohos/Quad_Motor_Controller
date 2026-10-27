@@ -14,6 +14,7 @@
 #include "comms/AnimComProtocol.h"
 #include "comms/AnimComSlave.h"
 #include "comms/Console.h"
+#include "comms/RemoteUpdate.h"
 #include "drivers/Endstop.h"
 #include "drivers/EstopOutput.h"
 #include "motion/Bts7960Channel.h"
@@ -71,6 +72,7 @@ void setup() {
     Settings::begin();
     Serial.begin(115200);
     Console::begin(kFirmwareName, kFirmwareVersion);
+    RemoteUpdate::begin(kFirmwareName);
     AnimComSlave::begin();
     Ui::begin();
 
@@ -184,6 +186,12 @@ static void applyStateToChannels(SysState state, float dt, uint32_t nowMs,
     // Set for each motor something actively commanded this tick; the rest
     // fall back to the configured idle policy.
     bool driven[Board::NUM_MOTORS] = {false, false};
+
+    // A program load in progress: LittleFS writes park this core, so no
+    // motor may be left under closed-loop control. Coast them all, as in
+    // FAULT, until the station reboots into the new image or the load is
+    // abandoned (RemoteUpdate).
+    if (RemoteUpdate::holding()) state = SysState::FAULT;
 
     switch (state) {
 

@@ -20,6 +20,7 @@
 #include "AnimComProtocol.h"
 #include "AnimComSlave.h"
 #include "RemoteConsole.h"
+#include "RemoteUpdate.h"
 
 // ---------------------------------------------------------------------------
 // Settings field table - every NVM value editable as "cfg set <key> <value>".
@@ -541,6 +542,12 @@ void Console::cmdStatus() {
     out().print(" | latched ");
     printFaultNames(s.faultsLatched);
     out().println();
+    if (RemoteUpdate::receiving()) {
+        out().printf("update    : receiving %lu/%lu bytes over RS485 - every motor coasts\r\n",
+                     (unsigned long)RemoteUpdate::received(), (unsigned long)RemoteUpdate::size());
+    } else if (RemoteUpdate::staged()) {
+        out().println("update    : new program staged, waiting for commit - every motor coasts");
+    }
     out().printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
     static const char* kHomePhases[] = {"idle", "release", "seek", "settle", "offset", "done", "FAILED"};
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
