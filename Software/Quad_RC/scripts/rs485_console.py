@@ -6,14 +6,18 @@ may drive the bus), then talk to the station's console exactly as over USB.
 
     python scripts/rs485_console.py COM12 --station 5
     python scripts/rs485_console.py COM12 --station 5 -c "cfg show" -c "status"
+    python scripts/rs485_console.py COM12 --find              which ID is this?
+    python scripts/rs485_console.py COM12 --station auto      find it, then connect
 
 Interactive: type commands as usual; Ctrl+C or 'exit' to leave. With -c the
 commands run in order, each one's output is printed, and the tool exits.
 
 Protocol (src/comms/AnimComProtocol.h): CONSOLE_IN 0x06 carries typed text and
 is acked by 0x86; CONSOLE_POLL 0x07 is answered by a burst of 0x87 frames of
-output, the last flagged END, and MORE on it while output is still buffered. A station transmits only
-in answer to a frame addressed to it, so the bus never has two talkers.
+output, the last flagged END, and MORE on it while output is still buffered.
+A station transmits only in answer to a frame addressed to it, so the bus
+never has two talkers - which is also how --find works: it polls one ID at a
+time and waits for an answer before trying the next.
 
 Needs pyserial (it ships with PlatformIO's Python):
     %USERPROFILE%\\.platformio\\penv\\Scripts\\python.exe scripts/rs485_console.py ...
@@ -67,8 +71,13 @@ class Bus:
         self.ser.write(bytes([SYNC0, SYNC1]) + body + bytes([c >> 8, c & 0xFF]))
         return seq
 
-    def read_reply(self, want_type, timeout=REPLY_TIMEOUT_S):
-        """Next valid reply frame of want_type from our station, or None."""
+    def read_reply(self, want_type, timeout=REPLY_TIMEOUT_S, any_station=False):
+        """Next valid reply frame of want_type from our station, or None.
+
+        any_station: accept the reply from whichever station sent it and
+        return (station, payload) - for discovery, where a reply that lands
+        after its probe timed out still names the station that sent it.
+        """
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             frame = self._parse()
@@ -78,6 +87,8 @@ class Bus:
                     self.rx += chunk
                 continue
             sid, _seq, mtype, payload = frame
+            if any_station and mtype == want_type:
+                return sid, payload
             # Skip anything else on the bus, including our own frames echoed
             # back by adapters that listen while they transmit.
             if sid == self.station and mtype == want_type:
@@ -142,6 +153,76 @@ class Bus:
                 return out.decode("ascii", "replace"), got_any
 
 
+# Quad stations are 0x03-0x09 in the system topology; try those first.
+LIKELY_IDS = list(range(3, 10))
+# A poll is answered in ~15 ms typically, but up to ~40 ms has been measured
+# through an FTDI adapter (its USB latency timer) - wait comfortably longer.
+FIND_TIMEOUT_S = 0.06
+FIND_LATE_S = 0.3       # after the sweep, for a reply to the last probes
+
+
+def find_station(bus, verbose=True):
+    """Poll IDs one at a time; return the station that answers, or None.
+
+    Waiting for each answer (or its timeout) before the next poll matters:
+    a station replies ~0.2 ms after its frame, so a back-to-back burst would
+    have it talking over the rest of the sweep. A reply is accepted whenever
+    it arrives and identified by the ID it carries, so one that lands while
+    a later ID is being probed still finds the station.
+    """
+    ids = LIKELY_IDS + [i for i in range(1, 255) if i not in LIKELY_IDS]
+    t0 = time.monotonic()
+    bus.ser.reset_input_buffer()
+    bus.rx.clear()
+    found = None
+    for n, sid in enumerate(ids):
+        if verbose and n % 16 == 0:
+            sys.stderr.write(f"\rsearching... ID {sid:3d}  ({n}/{len(ids)})")
+            sys.stderr.flush()
+        bus.station = sid
+        bus.send(MSG_CONSOLE_POLL)
+        found = bus.read_reply(MSG_CONSOLE_POLL | REPLY, FIND_TIMEOUT_S, any_station=True)
+        if found:
+            break
+    else:
+        found = bus.read_reply(MSG_CONSOLE_POLL | REPLY, FIND_LATE_S, any_station=True)
+    bus.timeouts = 0
+    if found:
+        sid = found[0]
+        bus.station = sid
+        if verbose:
+            sys.stderr.write(f"\rfound station {sid} in {time.monotonic() - t0:.1f} s"
+                             + " " * 20 + "\n")
+        return sid
+    if verbose:
+        sys.stderr.write(f"\rno station answered on IDs 1-254 ({time.monotonic() - t0:.0f} s)"
+                         " - check the port, A/B wiring, and that the board runs\n"
+                         "RS485-capable firmware (e28c3be or later)\n")
+    return None
+
+
+def station_arg(text):
+    """--station: an ID 1-254, or 'auto' to find it."""
+    if text.lower() == "auto":
+        return "auto"
+    try:
+        sid = int(text, 0)
+    except ValueError:
+        raise argparse.ArgumentTypeError("an ID 1-254, or 'auto'")
+    if not 1 <= sid <= 254:
+        raise argparse.ArgumentTypeError("must be 1-254 (0 is the master, 255 broadcast)")
+    return sid
+
+
+def open_station(port, baud, station):
+    """A Bus for station (an ID, or 'auto'), or exit if 'auto' finds nothing."""
+    bus = Bus(port, baud, station if station != "auto" else 0)
+    if station == "auto" and find_station(bus) is None:
+        bus.ser.close()
+        sys.exit(1)
+    return bus
+
+
 def run_commands(bus, commands, quiet_s):
     for cmd in commands:
         bus.send_text(cmd + "\r")
@@ -192,7 +273,11 @@ def run_interactive(bus, poll_s):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("port", help="USB-RS485 adapter, e.g. COM12")
-    ap.add_argument("--station", type=int, required=True, help="station ID (1-254)")
+    target = ap.add_mutually_exclusive_group(required=True)
+    target.add_argument("--station", type=station_arg,
+                        help="station ID (1-254), or 'auto' to find it first")
+    target.add_argument("--find", action="store_true",
+                        help="report the attached station's ID and exit")
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("-c", "--command", action="append", default=[],
                     help="run this command and exit (repeatable)")
@@ -200,10 +285,21 @@ def main():
     ap.add_argument("--quiet", type=float, default=0.6,
                     help="with -c: a command is done after this long with no output, s")
     args = ap.parse_args()
-    if not 1 <= args.station <= 254:
-        ap.error("station must be 1-254 (0 is the master, 255 broadcast)")
 
-    bus = Bus(args.port, args.baud, args.station)
+    if args.find:
+        bus = Bus(args.port, args.baud, 0)
+        try:
+            sid = find_station(bus)
+        except KeyboardInterrupt:
+            sid = None
+        finally:
+            bus.ser.close()
+        if sid is None:
+            sys.exit(1)
+        print(sid)
+        return
+
+    bus = open_station(args.port, args.baud, args.station)
     try:
         if args.command:
             run_commands(bus, args.command, args.quiet)

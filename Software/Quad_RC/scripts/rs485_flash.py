@@ -2,6 +2,7 @@
 
     python scripts/rs485_flash.py COM13 --station 5
     python scripts/rs485_flash.py COM13 --station 5 path/to/firmware.bin
+    python scripts/rs485_flash.py COM13 --station auto     find the ID first
 
 Defaults to this project's last build (.pio/build/rpipico_rc/firmware.bin).
 As with rs485_console.py, move the station's RS485 cable from the splitter
@@ -141,14 +142,13 @@ def wait_for_new_firmware(bus, timeout_s):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("port", help="USB-RS485 adapter, e.g. COM13")
-    ap.add_argument("--station", type=int, required=True, help="station ID (1-254)")
+    ap.add_argument("--station", type=rc.station_arg, required=True,
+                    help="station ID (1-254), or 'auto' to find it first")
     ap.add_argument("image", nargs="?", default=DEFAULT_IMAGE, help="firmware.bin (default: last build)")
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--no-gzip", action="store_true", help="send the raw image")
     ap.add_argument("--window", type=int, default=36, help="DATA frames per STATUS check (36 = ~1 KB)")
     args = ap.parse_intermixed_args()   # image may follow --station
-    if not 1 <= args.station <= 254:
-        ap.error("station must be 1-254")
 
     raw = open(args.image, "rb").read()
     check_image(raw)
@@ -158,9 +158,9 @@ def main():
     print(f"{args.image}\n  {len(raw)} bytes, built {age / 60:.0f} min ago"
           + ("" if args.no_gzip else f", sending {len(image)} gzipped"))
 
-    bus = rc.Bus(args.port, args.baud, args.station)
+    bus = rc.open_station(args.port, args.baud, args.station)
     try:
-        print(f"station {args.station}: begin")
+        print(f"station {bus.station}: begin")
         expect_ok(request(bus, MSG_BEGIN, len(image).to_bytes(4, "little")
                           + crc.to_bytes(4, "little") + KEY, timeout=5.0), "begin")
         try:
