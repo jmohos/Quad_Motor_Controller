@@ -168,7 +168,7 @@ exists to prove the panel, the backlight and the SPI wiring work.
 |                     |
 |   booting...        |
 |                     |
-|   v2.0.0            |
+|   v2.1.0            |
 |                     |
 +---------------------+
 ```

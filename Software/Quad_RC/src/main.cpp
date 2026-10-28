@@ -35,7 +35,7 @@
 static constexpr const char* kFirmwareName    = "Quad Motor Controller";
 // Release number by hand; the git commit (and "-dirty" for uncommitted
 // changes) is stamped in at build time by scripts/git_version.py.
-static constexpr const char* kFirmwareVersion = "2.0.0+" FW_GIT_DESC;
+static constexpr const char* kFirmwareVersion = "2.1.0+" FW_GIT_DESC;
 
 // Channel objects live statically; g_motor[] holds whichever backend the NVM
 // personality selects (nullptr = not yet supported, e.g. BTS until Phase 5).
