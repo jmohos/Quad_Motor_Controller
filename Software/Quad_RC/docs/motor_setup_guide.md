@@ -312,6 +312,46 @@ cfg set s3.startup 90        # position taken during startup
 cfg set s3.slew 90           # max slew rate, deg/s
 ```
 
+`s3` is Servo 1 (GPIO26, J8); `s4` is Servo 2 (GPIO27, J5). With the motors
+idle, `manual on` then `jog s3 <deg>` moves a servo; `jog s3 stop` ends it.
+
+### Checking a servo's PWM without a scope
+
+A debug build can time a servo output itself. It is off in normal builds, so
+it costs nothing in the field.
+
+1. In `platformio.ini`, uncomment `;   -D SERVO_PULSE_MEASURE` under
+   `build_flags` (delete the `;`), then build and flash over USB or RS485.
+2. On the console:
+
+   ```
+   manual on
+   jog s3 90
+   servo measure s3
+   ```
+
+   ```
+   s3 (GPIO26): high 1500 us (1498..1502), period 20000 us (19998..20002) = 50.0 Hz, 5 cycles
+     firmware angle 90 deg -> expected 1500 us, period 20000 us (50 Hz)
+   ```
+
+   The first line is what the pin does; the second is what the firmware asked
+   for. They should agree to a few µs (interrupt jitter shows in the
+   min..max spread). Expect 1000 µs at 0°, 2000 µs at 180°, every 20 ms.
+3. Comment the line out again and reflash when done.
+
+What it tells you:
+
+- **`stuck LOW` / `stuck HIGH`** - no PWM. Check `sN.type` is `servo` (the
+  command warns if it is `none`), then the settings and wiring.
+- **Pulses look right but the servo does not move** - the fault is past the
+  Pico: the 1 kΩ series resistor, trace, connector, or servo power. J8 and
+  J5 carry no V+, so the servo needs its own 5-6 V supply with a common
+  ground.
+
+The measurement is taken at the Pico pin, so it proves timing, not the
+connector.
+
 ## 9. Save and verify persistence
 
 ```
