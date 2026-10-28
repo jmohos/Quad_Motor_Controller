@@ -64,15 +64,25 @@ output after Enter. Every console command works.
 ### Programming
 
 ```
-pio run                                                            1. build
-python scripts/rs485_console.py COM13 --station 5 -c "manual on"   2. stop the show
-python scripts/rs485_flash.py COM13 --station 5                    3. send the last build
+pio run                                                                                          1. build
+python scripts/rs485_console.py COM13 --station 5 -c "cfg set autorun off" -c "manual off"      2. stop the show
+python scripts/rs485_flash.py COM13 --station 5                                                  3. send the last build
 ```
 
 The load takes about 20 s, then the station reboots and the tool reports the
-new version about 4 s later. `manual on` does not survive the reboot, so the
-station comes back in its normal mode. Move the cable back to the splitter
-when done.
+new version about 4 s later. Move the cable back to the splitter when done.
+
+Step 2 stops the show with the station still: with the cable on the laptop
+the station hears no master, and with `autorun` off it holds instead of
+performing locally. The station refuses a load while a show step runs, so
+this step matters. The change is not saved (do **not** `cfg save` here): the
+reboot restores the station's own `autorun`, and it comes back in its normal
+mode.
+
+Why not `manual on`: on firmware reporting `2.1.0+4fc3149` or older, a show
+that was running when `manual on` was given still counts as running, and
+the load is refused with `begin refused: busy`. Later firmware fixes that,
+but step 2 as written works on every version.
 
 - **Every motor coasts** from the moment the station accepts the image until
   it reboots (flash writes pause the control loop). Park anything that needs

@@ -111,14 +111,16 @@ Every command works as over USB. A station answers only frames addressed to
 it, and console traffic does not count as the master being present, so the
 station keeps performing (or not) exactly as before you connected.
 
-**Load a new program over RS485**, same connection. Stop the show first
-(`manual on` over the remote console); from the moment the station accepts
-the image until it reboots, every motor coasts, so park anything that needs
-holding torque.
+**Load a new program over RS485**, same connection. Stop the show first -
+autorun off, not saved, so the reboot restores it; `manual on` is not
+enough on firmware `2.1.0+4fc3149` and older. From the moment the station
+accepts the image until it reboots, every motor coasts, so park anything
+that needs holding torque.
 
 ```
-pio run                                                   build
-python scripts/rs485_flash.py COM13 --station 5           send the last build (~20 s)
+pio run                                                                                       build
+python scripts/rs485_console.py COM13 --station 5 -c "cfg set autorun off" -c "manual off"   stop the show
+python scripts/rs485_flash.py COM13 --station 5                                               send the last build (~20 s)
 ```
 
 The station checks the image (length, CRC, that it is this firmware) before
