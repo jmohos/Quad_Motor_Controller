@@ -1,9 +1,14 @@
 # PlatformIO pre-build script: stamps the git commit into the firmware.
 #
 # Writes FwVersion.h into the build directory with FW_GIT_DESC, e.g.
-# "866b455" or "866b455-dirty" when the tree has uncommitted changes. The
-# header is rewritten only when the value changes, so an unchanged tree does
-# not force a rebuild. Outside a git checkout it falls back to "nogit".
+# "866b455" or "866b455-dirty" when this firmware folder has uncommitted
+# changes. The header is rewritten only when the value changes, so an
+# unchanged tree does not force a rebuild. Outside a git checkout it falls
+# back to "nogit".
+#
+# "dirty" looks only at this folder - the repo also holds the hardware
+# design, whose edits do not change the firmware - and ignores line-ending-
+# only differences, which Google Drive sync introduces without any edit.
 
 import os
 import subprocess
@@ -12,14 +17,19 @@ Import("env")  # noqa: F821 - provided by PlatformIO/SCons
 
 
 def git_desc():
+    cwd = env.subst("$PROJECT_DIR")  # noqa: F821
     try:
-        return subprocess.check_output(
-            ["git", "describe", "--always", "--dirty", "--abbrev=7",
-             "--exclude=*"],   # the commit, never a tag name: the release
-                               # number already leads the version string
-            cwd=env.subst("$PROJECT_DIR"),  # noqa: F821
-            stderr=subprocess.DEVNULL,
+        # The bare commit, never a tag name: the release number already
+        # leads the version string.
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "--short=7", "HEAD"],
+            cwd=cwd, stderr=subprocess.DEVNULL,
         ).decode().strip()
+        changed = subprocess.call(
+            ["git", "diff", "--quiet", "--ignore-cr-at-eol", "HEAD", "--", "."],
+            cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        return commit + "-dirty" if changed else commit
     except (OSError, subprocess.CalledProcessError):
         return "nogit"
 
