@@ -369,7 +369,8 @@ void Console::printPrompt() {
 
 #ifdef SERVO_PULSE_MEASURE
 // ---------------------------------------------------------------------------
-// Debug build only (platformio.ini: -D SERVO_PULSE_MEASURE). Times a servo
+// Debug build only - off by default; uncomment -D SERVO_PULSE_MEASURE in
+// platformio.ini (usage: docs/motor_setup_guide.md section 8). Times a servo
 // output with no instrument: the pad's input buffer still sees the level
 // while the Servo library's PIO drives the pin, so we poll it and timestamp
 // the edges. Interrupts stay on (USB needs them), so a few us of jitter
