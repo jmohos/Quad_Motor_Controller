@@ -127,7 +127,7 @@ public:
         Tft::field(1, 12, 60, 2, Theme::DATA, 10, "Motor");
         Tft::field(2, 12, 80, 2, Theme::DATA, 10, "Control");
         Tft::field(3, 12, 110, 1, Theme::LABEL, 20, "booting...");
-        Tft::field(4, 12, 130, 1, Theme::LABEL, 20, "v2.0.0");
+        Tft::field(4, 12, 130, 1, Theme::LABEL, 20, "v2.1.0");
     }
 };
 

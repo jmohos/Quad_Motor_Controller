@@ -14,7 +14,9 @@ Import("env")  # noqa: F821 - provided by PlatformIO/SCons
 def git_desc():
     try:
         return subprocess.check_output(
-            ["git", "describe", "--always", "--dirty", "--abbrev=7"],
+            ["git", "describe", "--always", "--dirty", "--abbrev=7",
+             "--exclude=*"],   # the commit, never a tag name: the release
+                               # number already leads the version string
             cwd=env.subst("$PROJECT_DIR"),  # noqa: F821
             stderr=subprocess.DEVNULL,
         ).decode().strip()
