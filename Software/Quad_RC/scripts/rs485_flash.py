@@ -8,8 +8,12 @@ Defaults to this project's last build (.pio/build/rpipico_rc/firmware.bin).
 As with rs485_console.py, move the station's RS485 cable from the splitter
 to the USB-RS485 adapter first - only one master may drive the bus.
 
-The station must be idle: no show step running, no axis homing ('manual on'
-over the remote console is the easy way). From the moment it accepts the
+The station must be idle: no show step running, no axis homing. Stop the
+show over the remote console first, without saving, so the reboot restores
+it:
+    python scripts/rs485_console.py COM13 --station 5 -c "cfg set autorun off" -c "manual off"
+('manual on' alone is not enough on firmware 2.1.0+4fc3149 and older: a show
+running when it was given still counts as running.) From the moment it accepts the
 image until it reboots, every motor coasts - park anything that needs
 holding torque first.
 
@@ -44,7 +48,7 @@ CHUNK = 28
 
 STATUS_TEXT = {
     0: "ok",
-    1: "busy - a show step is running or an axis is homing; stop it first ('manual on')",
+    1: "busy - a show step is running or an axis is homing; stop it first (rs485_console.py -c \"cfg set autorun off\" -c \"manual off\")",
     2: "bad key",
     3: "bad size - image empty or larger than the station's file area",
     4: "file system error on the station",

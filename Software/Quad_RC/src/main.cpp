@@ -320,11 +320,13 @@ void loop1() {
     if (state != SysState::MANUAL_LOCAL_OP && prevState == SysState::MANUAL_LOCAL_OP) {
         JogBus::clearAll();   // stale jogs must not fire on re-entry
     }
-    // Re-entering an operating state restarts the show from the top.
-    if ((state == SysState::ONLINE_REMOTE_OP || state == SysState::OFFLINE_LOCAL_OP) &&
-        (prevState != SysState::ONLINE_REMOTE_OP && prevState != SysState::OFFLINE_LOCAL_OP)) {
-        AnimationEngine::reset();
-    }
+    // Entering an operating state restarts the show from the top; leaving one
+    // (manual, fault) stops it there, since the engine is no longer updated
+    // and would otherwise still report a step running - which RemoteUpdate
+    // reads as a show in progress and refuses a program load.
+    const bool operating     = state == SysState::ONLINE_REMOTE_OP || state == SysState::OFFLINE_LOCAL_OP;
+    const bool wasOperating  = prevState == SysState::ONLINE_REMOTE_OP || prevState == SysState::OFFLINE_LOCAL_OP;
+    if (operating != wasOperating) AnimationEngine::reset();
     prevState = state;
 
     if (state == SysState::HOME) Homing::update(dt);
