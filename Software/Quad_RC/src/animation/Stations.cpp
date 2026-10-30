@@ -161,23 +161,29 @@ static const AnimStep kCraneSteps[] = {
 // =============================================================================
 //  Station 5 - Plant
 //  A plant growth experiment. M1 (BTS7960) slides a grow light along a
-//  track; S3 turns the potted plant side to side to follow it. Each end of
-//  the track has the light and plant facing each other: the light moves
-//  first, and the plant turns after it once it has arrived.
+//  track; S3 turns the potted plant side to side to chase it. The light
+//  always leads: it gets a head start, then the plant turns after it, and
+//  both settle facing each other at that end before the light sets off back.
 //
-//  M1's encoder and endstop are still to be chosen, so the track end is a
-//  placeholder: TUNE kLightRightDeg to the real travel (output-shaft
-//  degrees from the left end), and keep m1.travelmax at or above it. The
-//  slide is paced to take kLightSlideMs at 100 % intensity.
+//  Every step is a fixed kBeatMs. A channel keeps its command until a step
+//  changes it, so a move started in one step carries on through the next.
 //
-//  The plant swings kPlantSwingDeg either side of centre. If it turns away
-//  from the light, swap kPlantLeft and kPlantRight. M2 and S4 are unused.
+//  M1 is a linear actuator, run open loop by duty cycle (m1.enc none): full
+//  extend carries the light right, full retract brings it back left. Each
+//  direction is commanded for three beats (light-transition, plant-chase,
+//  aligned), so the actuator's full stroke must fit inside 3 x kBeatMs.
+//  The duty stays on through all three, holding the light against the
+//  actuator's internal end limit (an actuator without internal limits
+//  would stall there). The duty is pinned (fixedSpeed): show intensity must
+//  not shorten the stroke. If the light goes the wrong way, flip m1.invert.
+//
+//  The plant swings kPlantSwingDeg either side of centre at kPlantDps. If it
+//  turns away from the light, swap kPlantLeft and kPlantRight. M2 and S4 are
+//  unused.
 // =============================================================================
-static constexpr float    kLightLeftDeg  = 0.0f;               // start end
-static constexpr float    kLightRightDeg = 1800.0f;            // TUNE: far end
-static constexpr uint32_t kLightSlideMs  = 10000;              // one end to the other
-static constexpr float    kLightDps      = (kLightRightDeg - kLightLeftDeg) /
-                                           (kLightSlideMs / 1000.0f);
+static constexpr float    kLightRight = 100.0f;                // % duty, extend
+static constexpr float    kLightLeft  = -100.0f;               // % duty, retract
+static constexpr uint32_t kBeatMs     = 3000;                  // every step
 
 static constexpr float kPlantCentre   = 90.0f;
 static constexpr float kPlantSwingDeg = 60.0f;
@@ -186,74 +192,71 @@ static constexpr float kPlantRight    = kPlantCentre + kPlantSwingDeg;
 static constexpr float kPlantDps      = 35.0f;                 // a slow turn, deg/s @100 %
 
 static const AnimStep kPlantSteps[] = {
-    // Both to the left end. On a repeat they are already there.
-    {   .label      = "to start",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kLightLeftDeg, 0.0f},
-        .speed      = {kLightDps, 0.0f},
+    // 1. Light and plant both at the far left, facing each other.
+    {   .label      = "left aligned",
+        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .deg        = {kLightLeft, 0.0f},
+        .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantLeft, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = 0 },
+        .durationMs = kBeatMs,
+        .fixedSpeed = {true, false} },
 
-    // Light and plant face each other at the left.
-    {   .label      = "facing left",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kLightLeftDeg, 0.0f},
-        .speed      = {kLightDps, 0.0f},
-        .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
-        .servoDeg   = {kPlantLeft, 0.0f},
-        .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = 5000 },
-
-    // The light slides to the right end; the plant stays put.
+    // 2. The light sets off to the right; the plant stays put - a head start.
     {   .label      = "light right",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kLightRightDeg, 0.0f},
-        .speed      = {kLightDps, 0.0f},
+        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .deg        = {kLightRight, 0.0f},
+        .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantLeft, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = 0 },                   // until the light arrives
+        .durationMs = kBeatMs,
+        .fixedSpeed = {true, false} },
 
-    // The plant turns to follow it.
-    {   .label      = "plant right",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kLightRightDeg, 0.0f},
-        .speed      = {kLightDps, 0.0f},
+    // 3. The plant starts turning right to chase it.
+    {   .label      = "plant chase R",
+        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .deg        = {kLightRight, 0.0f},
+        .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantRight, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = 0 },                   // until the plant arrives
+        .durationMs = kBeatMs,
+        .fixedSpeed = {true, false} },
 
-    {   .label      = "facing right",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kLightRightDeg, 0.0f},
-        .speed      = {kLightDps, 0.0f},
+    // 4. Both at the far right, facing each other.
+    {   .label      = "right aligned",
+        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .deg        = {kLightRight, 0.0f},
+        .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantRight, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = 10000 },
+        .durationMs = kBeatMs,
+        .fixedSpeed = {true, false} },
 
-    // The light returns to the left end.
+    // 5. The light sets off to the left; the plant stays put - a head start.
     {   .label      = "light left",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kLightLeftDeg, 0.0f},
-        .speed      = {kLightDps, 0.0f},
+        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .deg        = {kLightLeft, 0.0f},
+        .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantRight, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = 0 },
+        .durationMs = kBeatMs,
+        .fixedSpeed = {true, false} },
 
-    // The plant turns back toward it; step 1 then finds both in place.
-    {   .label      = "plant left",
-        .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {kLightLeftDeg, 0.0f},
-        .speed      = {kLightDps, 0.0f},
+    // 6. The plant starts turning left to chase it; step 1 follows.
+    {   .label      = "plant chase L",
+        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .deg        = {kLightLeft, 0.0f},
+        .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantLeft, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = 0 },
+        .durationMs = kBeatMs,
+        .fixedSpeed = {true, false} },
 };
 
 // =============================================================================
