@@ -633,7 +633,7 @@ adding a station is a table entry, not new code. Currently defined:
 |---------|-----------|-----------------------------------------------------------------------|
 | 3       | Generator | both motors rotate continuously at 60 deg/s                           |
 | 4       | Crane     | winch (M1) homes anvil-up to the magnet switch, then lowers the anvil 1800°; rests 10 s; knife switch (S3, 270° servo) on, 5 s; anvil lifts to 0°, holds 10 s; switch off, 5 s; repeat |
-| 5       | Plant     | grow light (M1) and plant (S3, ±45°) start facing each other at the left, 5 s; light slides right (10 s), then the plant turns to follow; hold 10 s; light slides back, then the plant follows; repeat |
+| 5       | Plant     | grow light on a linear actuator (M1, open-loop duty) and plant (S3, ±60°), 3 s per step: left aligned; light heads right; plant chases right; right aligned; light heads left; plant chases left; repeat |
 | 6       | Robot     | both motors sweep 0 → 180° with a 1 s hold at each end, servos mirror |
 | 7       | Meter     | motor 1 sweeps to 180°, holds 2 s, returns to 0°, holds 1.5 s         |
 | 8       | Lion      | rests 10 s with the lion actuator (M2, open loop, no encoder) retracting; coil (M1) rises, then the lion extends on a timer with strobes (S3) on; mane (S4) lifts once tilted; holds 10 s; coil lowers, and at 80 % height effects go off and the lion retracts |
