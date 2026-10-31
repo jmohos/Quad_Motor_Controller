@@ -264,15 +264,33 @@ static const AnimStep kPlantSteps[] = {
 //  Head (M1) and arms (M2) counter-rotate: one sweeps out while the other
 //  returns, and each servo follows its own motor. Every channel is
 //  independent within a beat, and the beat waits for all four.
+//
+//  Endpoints are output-shaft degrees for the motors and servo degrees for
+//  S3/S4. Adjust them here; keep each motor's travelmin..travelmax wide
+//  enough to include its endpoints, or the move is clamped short.
 // =============================================================================
+static constexpr float kHeadLeftDeg  = 0.0f;      // M1 head, left end (home)
+static constexpr float kHeadRightDeg = 120.0f;    // M1 head, right end
+static constexpr float kArmsDownDeg  = 0.0f;      // M2 arms, down (home)
+static constexpr float kArmsUpDeg    = 120.0f;    // M2 arms, up
+
+static constexpr float kHeadServoLeft  = 45.0f;   // S3 follows the head
+static constexpr float kHeadServoRight = 135.0f;
+static constexpr float kArmsServoDown  = 45.0f;   // S4 follows the arms
+static constexpr float kArmsServoUp    = 135.0f;
+
+static constexpr float    kRobotMotorDps = 45.0f; // deg/s at 100 % intensity
+static constexpr float    kRobotServoDps = 60.0f; // deg/s at 100 % intensity
+static constexpr uint32_t kRobotHoldMs   = 1000;  // pause at each end
+
 static const AnimStep kRobotSteps[] = {
-    // Beat 1: arms out, head home; servos follow their own motor.
+    // Beat 1: arms up, head left; servos follow their own motor.
     {   .act        = {AnimAct::POSITION, AnimAct::POSITION},
-        .deg        = {0.0f,   120.0f},      // head home, arms out
-        .speed      = {45.0f,  45.0f},       // deg/s at 100 % intensity
+        .deg        = {kHeadLeftDeg, kArmsUpDeg},
+        .speed      = {kRobotMotorDps, kRobotMotorDps},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
-        .servoDeg   = {45.0f,  135.0f},      // servo 3 with head, 4 with arms
-        .servoSpeed = {60.0f,  60.0f},       // deg/s at 100 % intensity
+        .servoDeg   = {kHeadServoLeft, kArmsServoUp},
+        .servoSpeed = {kRobotServoDps, kRobotServoDps},
         .durationMs = 0 },                   // until all four arrive
 
     {   .act        = {AnimAct::STOP, AnimAct::STOP},
@@ -281,15 +299,15 @@ static const AnimStep kRobotSteps[] = {
         .servoAct   = {ServoAct::NONE, ServoAct::NONE},   // hold where they are
         .servoDeg   = {0.0f, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 1000 },                // hold 1 s
+        .durationMs = kRobotHoldMs },
 
-    // Beat 3: the mirror image.
+    // Beat 3: the mirror image - head right, arms down.
     {   .act        = {AnimAct::POSITION, AnimAct::POSITION},
-        .deg        = {120.0f, 0.0f},        // head out, arms home
-        .speed      = {45.0f,  45.0f},
+        .deg        = {kHeadRightDeg, kArmsDownDeg},
+        .speed      = {kRobotMotorDps, kRobotMotorDps},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
-        .servoDeg   = {135.0f, 45.0f},
-        .servoSpeed = {60.0f,  60.0f},
+        .servoDeg   = {kHeadServoRight, kArmsServoDown},
+        .servoSpeed = {kRobotServoDps, kRobotServoDps},
         .durationMs = 0 },
 
     {   .act        = {AnimAct::STOP, AnimAct::STOP},
@@ -298,7 +316,7 @@ static const AnimStep kRobotSteps[] = {
         .servoAct   = {ServoAct::NONE, ServoAct::NONE},
         .servoDeg   = {0.0f, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 1000 },
+        .durationMs = kRobotHoldMs },
 };
 
 // =============================================================================
