@@ -27,13 +27,15 @@ public:
     static bool     manualRequested() { return _manualReq; }
 
     // --- core 0 requests (console now, UI screens later) ---
-    // Entering manual is only possible from an operating state; returns false
-    // (and changes nothing) from BOOT/HOME/FAULT so callers can tell the user.
+    // Manual takes the board from anything but FAULT: it stops the show,
+    // halts homing (axes left unhomed, no fault), and at boot skips the
+    // auto-home. Returns false (and changes nothing) in FAULT, which needs
+    // 'fault ack' first, so callers can tell the user.
     static bool requestManual(bool enter) {
         if (enter) {
             SysState s = _state;
-            if (s != SysState::ONLINE_REMOTE_OP && s != SysState::OFFLINE_LOCAL_OP &&
-                s != SysState::MANUAL_LOCAL_OP) return false;
+            if (s == SysState::FAULT) return false;
+            if (s == SysState::HOME) _homeHaltReq = true;
         }
         _manualReq = enter;
         return true;
