@@ -29,7 +29,7 @@ Re-capture after any bench tuning session, and commit the file.
 
 | Station | Name      | File                                         | Status |
 |---------|-----------|----------------------------------------------|--------|
-| 3       | Generator | [station_3_generator.cfg](station_3_generator.cfg) | copied from the 2026-10-14 capture, not yet verified on the generator |
+| 3       | Generator | [station_3_generator.cfg](station_3_generator.cfg) | captured from the generator board 2026-10-30 |
 | 4       | Crane     | [station_4_crane.cfg](station_4_crane.cfg) | captured 2026-10-22 (BTS7960 + AS5600 winch, homes onto the magnet) |
 | 5       | Plant     | [station_5_plant.cfg](station_5_plant.cfg) | captured from a board 2026-10-30 (M1 linear actuator, no encoder) |
 | 6       | Robot     | —                                            | not captured |
