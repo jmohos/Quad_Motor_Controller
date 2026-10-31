@@ -48,6 +48,7 @@ void StateMachine::enter(SysState s, uint32_t nowMs) {
     _stateEnteredMs = nowMs;
     if (s == SysState::FAULT) _manualReq = false;   // ack lands in BOOT, not MANUAL
     if (s == SysState::HOME) {
+        _homeHaltReq = false;      // a halt meant for an earlier run is stale
         Homing::start(_homeAll);
         _homeAll = false;
     }
@@ -75,7 +76,10 @@ void StateMachine::update(uint32_t nowMs) {
                     anyHome = true;
                 }
             }
-            enter(anyHome ? SysState::HOME : opState(), nowMs);
+            // A manual request made during bring-up skips the auto-home.
+            if      (_manualReq) enter(SysState::MANUAL_LOCAL_OP, nowMs);
+            else if (anyHome)    enter(SysState::HOME, nowMs);
+            else                 enter(opState(), nowMs);
         }
         break;
 
@@ -87,7 +91,11 @@ void StateMachine::update(uint32_t nowMs) {
             _homeHaltReq = false;
             Homing::halt();        // operator abort: no fault, axes unhomed
         }
-        if (Homing::allDone()) enter(opState(), nowMs);
+        // Straight into MANUAL when that is what halted it - never via an
+        // operating state, which would start the show for a tick.
+        if (Homing::allDone()) {
+            enter(_manualReq ? SysState::MANUAL_LOCAL_OP : opState(), nowMs);
+        }
         break;
 
     case SysState::ONLINE_REMOTE_OP:

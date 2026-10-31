@@ -473,9 +473,14 @@ void Console::handleLine(char* line) {
     }
     else if (strcasecmp(argv[0], "manual") == 0) {
         if (argc >= 2 && strcasecmp(argv[1], "on") == 0) {
-            if (StateMachine::requestManual(true)) out().println("manual mode requested");
-            else out().printf("refused - state is %s (recover with 'fault ack' first if faulted)\r\n",
-                               sysStateName(StateMachine::state()));
+            const bool homing = StateMachine::state() == SysState::HOME;
+            if (!StateMachine::requestManual(true)) {
+                out().println("refused - FAULT: recover with 'fault ack' first");
+            } else if (homing) {
+                out().println("manual mode requested - homing halted, axes left unhomed");
+            } else {
+                out().println("manual mode requested");
+            }
         }
         else if (argc >= 2 && strcasecmp(argv[1], "off") == 0) { StateMachine::requestManual(false); out().println("manual mode released"); }
         else out().println("usage: manual on|off");
