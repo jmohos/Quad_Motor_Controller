@@ -26,6 +26,9 @@ _autosave-*
 .vscode/launch.json
 .vscode/ipch
 
+# --- Python bytecode cache -------------------------------------/
+*.pyc
+
 # --- Local tool state ------------------------------------------
 .claude/settings.local.json
 **/.claude/settings.local.json

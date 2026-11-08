@@ -1,0 +1,70 @@
+Quad RC Board Allocation
+
+Brd_#, St_ID, Name,      Config
+-----  -----  ---------  -------------------------------------------
+1,     7,     Meter,      M1=Meter(BTS,wiper), was in Roboclaw case, No Servo Mod
+2,     4,     Crane,      M1=Winch(BTS,wiper), M2=Switch(BTS,linear), S3=Switch(Servo), With Servo Mod, Bare board.
+3,     3,     Generator,  M1=Bike_Belt(BTS,wiper), in white case, no screen.
+4,     5,     FlowerPot,  M1=Light(BTS,wiper?), S3=Flower(BTS,wiper), Servo Mod.
+5,     8,     Lion,       M1=Coil_Lift(BTS), M2=Lion_Tilt(BTS), S3=Strobe, No Servo Mod
+8,     6,     Robot,      M1=RobotHead(BTS,wiper), M2=RobotArms(BTS,wiper), S3=Head(servo), Needs Servo Mod
+6,     9,     Flipper,    M1=Flipper(BTS,wiper), was Roboclaw in white case, No Servo Mod
+7,     ???,   ???,        V2.1+, No Servo Mod, Roboclaw 45 in white case, no screen.
+(9 Crane board)
+(10 Angel's board)
+
+
+TODO:
+1. Update crane controller to V2.1+ SW, Add #9 marker on board.
+2. Swap out crane controller board for board #4.
+3. Transfer crane motor configs.
+4. Build box for Flower/Light figure.  Use servo mod board 4 in station 5.
+6. Setup board 8 for robot BTS use.
+7. Mod board 8 (robot) with servo mod.
+8. Remove spare BTS from generator controller box.
+9, Move board 1 into BTS from Roboclaw box.
+10. Print another BTS box for meter.  Move board 1 from roboclaw to new BTS case.  Insert BTS from generator spare.
+11. Print another BTS box for flipper. Move board 6 from roboclaw to new BTS case.
+
+Figure Station Specifics
+------------------------------------------------
+
+Stations 1 & 2 - Pinwheels
+--------------------------
+Octo motor driver box with 8 motors each.
+Actuators: 16x 12V 12RPM gearmotors.
+Mounts: Need 16xshaft to flange disk adapters. 
+        Purchased 16 right angle mounts.  Need screws.
+
+
+Station 3 - Generator
+--------------------------
+Actuators: Wiper motor with encoder (Need)
+Mounts: Need shaft to belt pulley adapter.
+        Need mount.
+Endstops: None, continuous rotation
+
+Station 4 - Crane
+---------------------------
+Actuators: Wiper motor with encoder. (Done)
+           Linear actuator for switch (Ready for test) 
+           Servo for switch (Grey servo needs arm)
+Endstops:  Magnetic reed switch for magnet (Done)
+ 
+Station 5 - Flower and Light
+Actuators: Flower = Servo (Need to 
+
+Station 6 - Robot
+-----------------------------
+Actuators: Arms = ??? motor with encoder (Need to model)
+           Head = Wiper motor with encoder (Need to order)
+
+Station 7 - Crowd Meter
+-----------------------------
+Actuator: Wiper motor with encoder (Need to order)
+
+Station 8 - Lion
+-----------------------------
+Actuators: Coil lifter garage opener with encoder (Done)
+           Lion tilt (Need to order 6" with feedback)
+Endstop:   Contact switch at base or top of coil track (Ready to test)
