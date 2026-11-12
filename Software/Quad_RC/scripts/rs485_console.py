@@ -223,9 +223,37 @@ def open_station(port, baud, station):
     return bus
 
 
+# A station restarting ('reboot', a program load, the watchdog) is silent for
+# a few seconds; wait this long for it before giving up.
+REBOOT_WAIT_S = 15.0
+
+
+def is_reboot(cmd):
+    return cmd.strip().lower() == "reboot"
+
+
+def wait_until_back(bus, timeout_s):
+    """Poll until the station answers again; True if it did in time."""
+    end = time.monotonic() + timeout_s
+    while time.monotonic() < end:
+        _, answered = bus.poll()
+        if answered:
+            return True
+        time.sleep(0.2)
+    return False
+
+
 def run_commands(bus, commands, quiet_s):
     for cmd in commands:
         bus.send_text(cmd + "\r")
+        if is_reboot(cmd):
+            # Its output is lost with the reset; wait for the restart so the
+            # next command is not sent into a station that is still booting.
+            time.sleep(1.0)
+            if not wait_until_back(bus, REBOOT_WAIT_S):
+                raise ConnectionError(f"station {bus.station} did not come back after reboot")
+            sys.stdout.write(f"[station {bus.station} rebooted]\n")
+            continue
         last = time.monotonic()
         while time.monotonic() - last < quiet_s:
             text, _ = bus.poll()
@@ -239,6 +267,13 @@ def run_commands(bus, commands, quiet_s):
 
 
 def run_interactive(bus, poll_s):
+    """Type at the station until 'exit' or Ctrl+C.
+
+    Never gives up on the station: one that stops answering - rebooting,
+    reprogrammed, or unplugged - is reported once and picked up again when it
+    answers, with a fresh prompt. Lines typed meanwhile are reported as not
+    sent rather than ending the session.
+    """
     lines = queue.Queue()
 
     def reader():
@@ -250,6 +285,7 @@ def run_interactive(bus, poll_s):
     print(f"station {bus.station} remote console - 'exit' or Ctrl+C to leave")
     bus.send_text("\r")                      # draws a fresh prompt
     silent = 0
+    lost = False                             # told the user it went quiet
     while True:
         try:
             line = lines.get_nowait()
@@ -258,16 +294,36 @@ def run_interactive(bus, poll_s):
         if line is None or line.strip().lower() == "exit":
             return
         if line:
-            bus.send_text(line + "\r")
+            try:
+                bus.send_text(line + "\r")
+                if is_reboot(line):
+                    print(f"[station {bus.station} rebooting - reconnects when it answers]")
+                    lost = True
+                    time.sleep(1.0)
+            except ConnectionError:
+                print(f"[station {bus.station} not answering - '{line}' was not sent]")
         text, answered = bus.poll()
         if text:
             sys.stdout.write(text)
             sys.stdout.flush()
-        silent = 0 if answered else silent + 1
-        if silent == 20:
-            print(f"\n[no reply from station {bus.station} - check wiring, ID, "
-                  "and that the station is off the splitter]")
-        time.sleep(poll_s)
+        if answered:
+            if lost:
+                print(f"[station {bus.station} is back]")
+                lost = False
+                try:
+                    bus.send_text("\r")      # a prompt to type at
+                except ConnectionError:
+                    pass
+            silent = 0
+        else:
+            silent += 1
+            if silent == 20 and not lost:
+                print(f"\n[no reply from station {bus.station} - waiting; check wiring, ID, "
+                      "and that the station is off the splitter]")
+                lost = True
+        # Back off while it is silent: each unanswered poll already waits
+        # out its timeout, and there is nothing to fetch.
+        time.sleep(poll_s if not lost else 0.25)
 
 
 def main():
