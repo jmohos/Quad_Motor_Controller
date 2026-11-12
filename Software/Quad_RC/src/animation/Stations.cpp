@@ -165,25 +165,39 @@ static const AnimStep kCraneSteps[] = {
 //  always leads: it gets a head start, then the plant turns after it, and
 //  both settle facing each other at that end before the light sets off back.
 //
-//  Every step is a fixed kBeatMs. A channel keeps its command until a step
-//  changes it, so a move started in one step carries on through the next.
+//  The steps follow the light, not a clock, so any track length and any
+//  show intensity works: the light's head start ends once it has covered
+//  kHeadStart of the track (a pass point), the chase step then waits until
+//  light and plant have both arrived, and only the aligned steps dwell for a
+//  fixed kBeatMs. A channel keeps its command until a step changes it, so
+//  the light's move carries on through the chase step without stopping.
 //
-//  M1 is a linear actuator, run open loop by duty cycle (m1.enc none): full
-//  extend carries the light right, full retract brings it back left. Each
-//  direction is commanded for three beats (light-transition, plant-chase,
-//  aligned), so the actuator's full stroke must fit inside 3 x kBeatMs.
-//  The duty stays on through all three, holding the light against the
-//  actuator's internal end limit (an actuator without internal limits
-//  would stall there). The duty is pinned (fixedSpeed): show intensity must
-//  not shorten the stroke. If the light goes the wrong way, flip m1.invert.
+//  M1 carries the light on a garage door opener track (BTS7960, AS5600 on
+//  the motor output shaft) and is position-commanded between kLightLeft and
+//  kLightRight - motor-shaft degrees from home, where 0 is the point
+//  homing backs off to (m1.homeoffset past the switch). Positions mean
+//  nothing until the axis has homed, so this station needs
+//  m1.homeonstart on. The light moves at m1.traversevel, scaled by show
+//  intensity. m1.travelmax must be at least kLightRight, or the move is
+//  clamped short (and the light never arrives - the step's arrival
+//  timeout then moves the show on).
 //
 //  The plant swings kPlantSwingDeg either side of centre at kPlantDps. If it
 //  turns away from the light, swap kPlantLeft and kPlantRight. M2 and S4 are
 //  unused.
 // =============================================================================
-static constexpr float    kLightRight = 100.0f;                // % duty, extend
-static constexpr float    kLightLeft  = -100.0f;               // % duty, retract
-static constexpr uint32_t kBeatMs     = 3000;                  // every step
+static constexpr float    kLightLeft  = 0.0f;                  // M1 deg from home: left end (the homed position)
+// TUNE kLightRight once the track is bolted down: the goal is about 5 ft of
+// travel. Measured on the bench, 2000 deg moved the carriage 28 in, so
+// ~71.4 deg/in and 5 ft (60 in) is ~4290 deg. Going that far also needs:
+//   - m1.travelmax above the new value (now 4500 - enough for 60 in);
+//   - m1.homedist above the full track length (now 3000 - too short), and
+//     m1.hometimeout > homedist / homespeed.
+static constexpr float    kLightRight = 3200.0f;               // M1 deg from home: right end (~45 in)
+static constexpr uint32_t kBeatMs     = 3000;                  // aligned dwell at each end
+static constexpr float    kHeadStart  = 0.25f;                 // track fraction the light leads by
+static constexpr float    kPassRight  = kLightLeft  + kHeadStart * (kLightRight - kLightLeft);
+static constexpr float    kPassLeft   = kLightRight - kHeadStart * (kLightRight - kLightLeft);
 
 static constexpr float kPlantCentre   = 90.0f;
 static constexpr float kPlantSwingDeg = 60.0f;
@@ -194,69 +208,70 @@ static constexpr float kPlantDps      = 35.0f;                 // a slow turn, d
 static const AnimStep kPlantSteps[] = {
     // 1. Light and plant both at the far left, facing each other.
     {   .label      = "left aligned",
-        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
         .deg        = {kLightLeft, 0.0f},
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantLeft, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = kBeatMs,
-        .fixedSpeed = {true, false} },
+        .durationMs = kBeatMs },
 
-    // 2. The light sets off to the right; the plant stays put - a head start.
+    // 2. The light sets off to the right; the plant stays put until the
+    //    light passes kPassRight - a head start.
     {   .label      = "light right",
-        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
         .deg        = {kLightRight, 0.0f},
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantLeft, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = kBeatMs,
-        .fixedSpeed = {true, false} },
+        .durationMs = 0,
+        .passMotor  = 1,
+        .passDeg    = kPassRight },
 
-    // 3. The plant starts turning right to chase it.
+    // 3. The plant turns right to chase it; waits until both have arrived.
     {   .label      = "plant chase R",
-        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
         .deg        = {kLightRight, 0.0f},
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantRight, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = kBeatMs,
-        .fixedSpeed = {true, false} },
+        .durationMs = 0 },
 
     // 4. Both at the far right, facing each other.
     {   .label      = "right aligned",
-        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
         .deg        = {kLightRight, 0.0f},
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantRight, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = kBeatMs,
-        .fixedSpeed = {true, false} },
+        .durationMs = kBeatMs },
 
-    // 5. The light sets off to the left; the plant stays put - a head start.
+    // 5. The light sets off to the left; the plant stays put until the
+    //    light passes kPassLeft - a head start.
     {   .label      = "light left",
-        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
         .deg        = {kLightLeft, 0.0f},
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantRight, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = kBeatMs,
-        .fixedSpeed = {true, false} },
+        .durationMs = 0,
+        .passMotor  = 1,
+        .passDeg    = kPassLeft },
 
-    // 6. The plant starts turning left to chase it; step 1 follows.
+    // 6. The plant turns left to chase it; waits until both have arrived,
+    //    then step 1 follows.
     {   .label      = "plant chase L",
-        .act        = {AnimAct::DUTY, AnimAct::NONE},
+        .act        = {AnimAct::POSITION, AnimAct::NONE},
         .deg        = {kLightLeft, 0.0f},
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kPlantLeft, 0.0f},
         .servoSpeed = {kPlantDps, 0.0f},
-        .durationMs = kBeatMs,
-        .fixedSpeed = {true, false} },
+        .durationMs = 0 },
 };
 
 // =============================================================================
