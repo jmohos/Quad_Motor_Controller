@@ -9,6 +9,11 @@ uint16_t Settings::_migratedFrom = 0;
 uint8_t  Settings::_bootStationId = 0;
 
 static constexpr int kEepromSize = 1024;   // > sizeof(SettingsData), room to grow
+
+// Fields carved from 'reserved' must leave the v7 layout exactly as it was,
+// or every saved board fails its CRC (and loses its settings) on upgrade.
+static_assert(offsetof(SettingsData, crc) - offsetof(SettingsData, autoRun) == 16,
+              "v7 flag block changed size - that needs a version bump and migration");
 static volatile bool s_flashStalled = false;
 
 void Settings::noteFlashStall() {

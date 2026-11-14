@@ -30,7 +30,14 @@ public:
     static bool servoActive(uint8_t servo);
     static float servoDeg(uint8_t servo);
 
+    // 'zero' console command: the new stored zero is already in Settings;
+    // this asks the control loop to re-reference the channel to it.
+    // takeZero() returns true once per request.
+    static void requestZero(uint8_t motor);
+    static bool takeZero(uint8_t motor);
+
 private:
+    static bool       _zeroReq[Board::NUM_MOTORS];
     static mutex_t    _mtx;
     static JogRequest _req[Board::NUM_MOTORS];
     static bool       _servoActive[Board::NUM_SERVOS];

@@ -303,6 +303,36 @@ cfg set m1.homeoffset 5      # after tripping the switch, advance this far
                              back off it - that point becomes 0 deg
 ```
 
+### Stored zero (no endstop, BTS7960 + AS5600)
+
+Without a home switch, 0° is wherever the shaft sat at power-up - so a
+power cut with the mechanism off-centre shifts the whole show. The AS5600
+is absolute over one turn, so the board can instead remember the chip's
+angle at your chosen zero and take its position from it on every boot:
+
+```
+manual on
+jog m2 duty 15               # (or vel/pos) bring the linkage to its zero point
+jog stop
+zero m2                      # this position is now 0 deg   (zero m2 45 = "this reads 45")
+cfg save                     # keep it through a power cycle
+zero                         # show the stored zero and the live reading
+zero m2 clear                # forget it (back to power-up zero after save + reboot)
+```
+
+- Only valid while the axis's whole travel fits inside **one encoder
+  turn** (360 / `gearratio` degrees) - the angle repeats every turn, and
+  the boot position is taken as the one nearest the middle of
+  `travelmin..travelmax`. An axis that runs many turns (a belt track)
+  must home on a switch instead; `zero` warns if the travel is too long.
+- Set `travelmin`/`travelmax` around the new zero (e.g. -70 / 70 for a
+  centred linkage) - the program's positions are measured from it.
+- `zero` refuses outside MANUAL, and on a channel without an AS5600.
+- The value is stored as `mN.zeroset` / `mN.zeroraw`, so a config capture
+  carries it - but it records where **this board's** magnet sits. After
+  re-seating a magnet or rebuilding the linkage, zero again.
+- On an axis that also homes, homing re-zeros on the switch and replaces it.
+
 ## 8. Servos (s3., s4.)
 
 ```

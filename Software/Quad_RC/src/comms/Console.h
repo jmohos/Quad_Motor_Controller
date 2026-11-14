@@ -28,6 +28,7 @@ private:
     static void cmdCfg(int argc, char** argv);
     static void cmdEstop(int argc, char** argv);
     static void cmdJog(int argc, char** argv);
+    static void cmdZero(int argc, char** argv);
     static void cmdMot();
     static void cmdEnc();
     static void cmdAnim(int argc, char** argv);

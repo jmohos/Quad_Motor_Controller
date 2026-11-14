@@ -64,6 +64,7 @@ bool Bts7960Channel::begin() {
                             Board::AS5600_I2C_HZ);
         if (!_encOk) Faults::raise((FaultBit)(FAULT_AS5600_M1 + _m));
         _zeroCounts = _enc.counts();
+        _bootZeroPending = Settings::d.zeroSet[_m] != 0;
     } else {
         _encOk = true;   // nothing to be unhealthy about
     }
@@ -110,6 +111,29 @@ void Bts7960Channel::zeroHere(float deg) {
     _velPid.reset();
 }
 
+// The AS5600 repeats every encoder turn, so the angle alone fixes position
+// only to within one turn of output travel (360 / gearratio deg). Of the
+// positions it could be, take the one nearest the middle of travelmin..max -
+// right for any axis whose travel is under a turn, which is the case this is
+// for. An axis that runs many turns (a belt track) must home instead.
+bool Bts7960Channel::applyStoredZero() {
+    if (!hasEncoder() || !_enc.primed() || !Settings::d.zeroSet[_m]) return false;
+    const MotorSettings& ms = Settings::d.motor[_m];
+    const int32_t rev = As5600::kCountsPerRev;
+
+    int32_t delta = ((int32_t)_enc.rawAngle() - Settings::d.zeroRaw[_m]) % rev;
+    if (delta < 0) delta += rev;
+    float cpd    = countsPerDeg();
+    float period = (float)rev / cpd;            // output deg per encoder turn
+    float deg    = (float)delta * fbSignf() / cpd;
+    float mid    = 0.5f * (ms.travelMinDeg + ms.travelMaxDeg);
+    deg -= roundf((deg - mid) / period) * period;
+
+    zeroHere(deg);
+    _encResync = true;   // the reference jumped: not a velocity
+    return true;
+}
+
 void Bts7960Channel::update(float dt) {
     if (!_begun) return;
     const MotorSettings& ms = Settings::d.motor[_m];
@@ -143,6 +167,10 @@ void Bts7960Channel::update(float dt) {
                 Faults::clear((FaultBit)(FAULT_AS5600_M1 + _m));
             }
             _posDeg = ((float)(_enc.counts() - _zeroCounts) / countsPerDeg()) * fbSignf();
+            if (_bootZeroPending) {
+                _bootZeroPending = false;
+                applyStoredZero();
+            }
             // After a backed-off gap the previous sample is many ticks old, so
             // differentiating against dt would invent a huge velocity (and a
             // matching PID kick) on the recovery tick. Re-prime instead.

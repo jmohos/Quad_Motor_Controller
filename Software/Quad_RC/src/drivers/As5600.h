@@ -64,6 +64,10 @@ public:
     bool update();
 
     int32_t counts() const  { return _counts; }   // cumulative, signed
+    // The chip's own angle, 0..4095, as of the last good sample. Unlike
+    // counts() it survives a power cycle, which is what a stored zero uses.
+    uint16_t rawAngle() const { return _lastRaw; }
+    bool    primed() const  { return _primed; }   // rawAngle() is a real sample
     bool    healthy() const { return _healthy; }
     uint8_t status() const  { return _status; }   // raw STATUS register
 

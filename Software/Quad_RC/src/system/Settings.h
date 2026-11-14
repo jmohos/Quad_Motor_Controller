@@ -109,7 +109,17 @@ struct SettingsData {
     uint8_t  autoRun;              // 0 = stay stopped when the master is silent
                                    // 1 = perform locally (design-notes fallback)
     uint8_t  endstopHitPolicy;     // EndstopHitPolicy (was reserved; 0 = REHOME)
-    uint8_t  reserved[14];         // room for future flags without a migration
+
+    // Stored zero, set by the 'zero' console command (carved from reserved
+    // without a bump: older blobs read zeroSet 0 = none). An AS5600 is
+    // absolute over one turn, so with zeroSet on the boot position is taken
+    // from the chip's angle instead of "wherever the shaft was at power-up",
+    // and an axis with no endstop keeps its reference through a power cycle.
+    // zeroRaw is the AS5600 angle (0..4095) at 0 deg. BTS7960 + AS5600 only;
+    // homing, where it runs, still re-zeros on the switch.
+    uint8_t  zeroSet[Board::NUM_MOTORS];   // 0/1
+    int32_t  zeroRaw[Board::NUM_MOTORS];
+    uint8_t  reserved[14 - 5 * Board::NUM_MOTORS];  // room for future flags without a migration
     uint32_t crc;                  // CRC32 of everything above, keep last
 };
 

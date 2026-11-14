@@ -199,6 +199,13 @@ static void applyStateToChannels(SysState state, float dt, uint32_t nowMs,
         for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
             MotorChannel* ch = g_motor[m];
             if (!ch) continue;
+            // 'zero' re-references the axis; the console has already
+            // dropped this motor's jog, whose target was in the old frame.
+            if (JogBus::takeZero(m) && g_backend[m] == BACKEND_BTS7960) {
+                Bts7960Channel* bc = (m == 0) ? &g_btsChannel0 : &g_btsChannel1;
+                ch->stop();
+                bc->applyStoredZero();
+            }
             JogRequest jr = JogBus::get(m);
             switch (jr.kind) {
                 case JogKind::VELOCITY: ch->setVelocity(jr.value); driven[m] = true; break;
@@ -379,6 +386,8 @@ void loop1() {
             msn.encOkCount     = enc.okCount();
             msn.encFailCount   = enc.failCount();
             msn.encFailRun     = bc->encFailRun();
+            msn.encRaw         = enc.rawAngle();
+            msn.encPrimed      = enc.primed();
             fm = &bc->follow();
         }
         msn.followTrip    = (uint8_t)fm->trip();

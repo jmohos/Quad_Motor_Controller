@@ -36,6 +36,8 @@ struct MotorSnap {
     uint32_t encOkCount;           // successful samples since boot
     uint32_t encFailCount;         // failed samples since boot
     uint8_t  encFailRun;           // consecutive failures right now
+    uint16_t encRaw;               // AS5600 angle 0..4095 (for 'zero')
+    bool     encPrimed;            // encRaw is a real sample
     uint8_t followTrip;            // FollowTrip - why MOTOR RUNAWAY fired
     float   followCmdDps;          // command and measurement at that moment
     float   followMeasDps;
