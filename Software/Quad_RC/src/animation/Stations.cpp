@@ -284,28 +284,40 @@ static const AnimStep kPlantSteps[] = {
 //  S3/S4. Adjust them here; keep each motor's travelmin..travelmax wide
 //  enough to include its endpoints, or the move is clamped short.
 // =============================================================================
-static constexpr float kHeadLeftDeg  = 0.0f;      // M1 head, left end (home)
-static constexpr float kHeadRightDeg = 120.0f;    // M1 head, right end
-static constexpr float kArmsDownDeg  = 0.0f;      // M2 arms, down (home)
-static constexpr float kArmsUpDeg    = 120.0f;    // M2 arms, up
+// 0 deg is the centre of each linkage, set with 'zero m1' / 'zero m2' (the
+// AS5600 angle is stored, so it survives a power cycle). TUNE the strokes
+// here; each motor's travelmin/max must stay wider than its endpoints, or
+// the move is clamped short of them (m1 travel is -100..100, m2 -70..70).
+static constexpr float kHeadLeftDeg  = -30.0f;    // M1 head, left end
+static constexpr float kHeadRightDeg =  30.0f;    // M1 head, right end
+static constexpr float kArmsDownDeg  = -60.0f;    // M2 arms, down
+static constexpr float kArmsUpDeg    =  60.0f;    // M2 arms, up
 
 static constexpr float kHeadServoLeft  = 45.0f;   // S3 follows the head
 static constexpr float kHeadServoRight = 135.0f;
 static constexpr float kArmsServoDown  = 45.0f;   // S4 follows the arms
 static constexpr float kArmsServoUp    = 135.0f;
 
-static constexpr float    kRobotMotorDps = 45.0f; // deg/s at 100 % intensity
-static constexpr float    kRobotServoDps = 60.0f; // deg/s at 100 % intensity
-static constexpr uint32_t kRobotHoldMs   = 1000;  // pause at each end
+// The arms set the pace; every other channel's speed is derived from it so
+// all four cover their stroke in the same time and reach their ends
+// together. Show intensity scales them all alike, so they stay in step at
+// any intensity. Changing a stroke above re-derives the speeds by itself.
+static constexpr float kRobotArmsDps = 45.0f;     // deg/s at 100 % intensity
+static constexpr float kRobotMoveS   = (kArmsUpDeg - kArmsDownDeg) / kRobotArmsDps;
+static constexpr float kRobotHeadDps = (kHeadRightDeg - kHeadLeftDeg) / kRobotMoveS;
+static constexpr float kHeadServoDps = (kHeadServoRight - kHeadServoLeft) / kRobotMoveS;
+static constexpr float kArmsServoDps = (kArmsServoUp - kArmsServoDown) / kRobotMoveS;
+static constexpr uint32_t kRobotHoldMs = 1000;    // pause at each end
 
 static const AnimStep kRobotSteps[] = {
-    // Beat 1: arms up, head left; servos follow their own motor.
+    // Beat 1: arms up, head right (away from the rising arms); servos
+    // follow their own motor.
     {   .act        = {AnimAct::POSITION, AnimAct::POSITION},
-        .deg        = {kHeadLeftDeg, kArmsUpDeg},
-        .speed      = {kRobotMotorDps, kRobotMotorDps},
+        .deg        = {kHeadRightDeg, kArmsUpDeg},
+        .speed      = {kRobotHeadDps, kRobotArmsDps},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
-        .servoDeg   = {kHeadServoLeft, kArmsServoUp},
-        .servoSpeed = {kRobotServoDps, kRobotServoDps},
+        .servoDeg   = {kHeadServoRight, kArmsServoUp},
+        .servoSpeed = {kHeadServoDps, kArmsServoDps},
         .durationMs = 0 },                   // until all four arrive
 
     {   .act        = {AnimAct::STOP, AnimAct::STOP},
@@ -316,13 +328,13 @@ static const AnimStep kRobotSteps[] = {
         .servoSpeed = {0.0f, 0.0f},
         .durationMs = kRobotHoldMs },
 
-    // Beat 3: the mirror image - head right, arms down.
+    // Beat 3: the mirror image - head left, arms down.
     {   .act        = {AnimAct::POSITION, AnimAct::POSITION},
-        .deg        = {kHeadRightDeg, kArmsDownDeg},
-        .speed      = {kRobotMotorDps, kRobotMotorDps},
+        .deg        = {kHeadLeftDeg, kArmsDownDeg},
+        .speed      = {kRobotHeadDps, kRobotArmsDps},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
-        .servoDeg   = {kHeadServoRight, kArmsServoDown},
-        .servoSpeed = {kRobotServoDps, kRobotServoDps},
+        .servoDeg   = {kHeadServoLeft, kArmsServoDown},
+        .servoSpeed = {kHeadServoDps, kArmsServoDps},
         .durationMs = 0 },
 
     {   .act        = {AnimAct::STOP, AnimAct::STOP},

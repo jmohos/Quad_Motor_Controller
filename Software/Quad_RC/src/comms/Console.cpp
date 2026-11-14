@@ -55,7 +55,7 @@ struct Field {
     int8_t  motor;              // 0/1 for per-motor fields, -1 for globals
 };
 
-// 4 globals + 27 per motor + 5 per servo = 68 today; leave headroom. A full
+// 4 globals + 29 per motor + 5 per servo = 72 today; leave headroom. A full
 // table is reported, not silently truncated - a missing key looks like a bug
 // somewhere else entirely.
 Field   g_fields[96];
@@ -276,6 +276,14 @@ void Console::buildFieldTable() {
         addField(pre, "traversevel", Field::F32, &ms.traverseVelDps);
         addField(pre, "accel",       Field::F32, &ms.accelDps2);
         addField(pre, "maxvel",      Field::F32, &ms.maxVelDps);
+        // Set by the 'zero' command; listed so a capture restores it. The
+        // angle is where THIS board's magnet sits - re-zero after a rebuild.
+        addField(pre, "zeroset",     Field::EN,  &Settings::d.zeroSet[m], kBoolNames, 2,
+                 "   # RC: unused - needs an AS5600",
+                 "   # BTS: on = boot position from the AS5600 angle (see 'zero')");
+        addField(pre, "zeroraw",     Field::I32, &Settings::d.zeroRaw[m], nullptr, 0,
+                 "   # RC: unused - needs an AS5600",
+                 "   # BTS: AS5600 angle 0..4095 at 0 deg");
     }
 
     for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) {
@@ -464,6 +472,7 @@ void Console::handleLine(char* line) {
     else if (strcasecmp(argv[0], "cfg")    == 0) cmdCfg(argc, argv);
     else if (strcasecmp(argv[0], "estop")  == 0) cmdEstop(argc, argv);
     else if (strcasecmp(argv[0], "jog")    == 0) cmdJog(argc, argv);
+    else if (strcasecmp(argv[0], "zero")   == 0) cmdZero(argc, argv);
     else if (strcasecmp(argv[0], "mot")    == 0) cmdMot();
     else if (strcasecmp(argv[0], "enc")    == 0) cmdEnc();
     else if (strcasecmp(argv[0], "home")   == 0) {
@@ -519,6 +528,7 @@ void Console::cmdHelp() {
     out().println("jog m1|m2 vel|pos|duty <v>  jog a motor (MANUAL state only)");
     out().println("jog s3|s4 <deg> | stop      move a servo (MANUAL state only)");
     out().println("jog stop                  stop all jogs");
+    out().println("zero m1|m2 [deg] | clear  store this position as 0 (or deg); kept by cfg save");
 #ifdef SERVO_PULSE_MEASURE
     out().println("servo measure s3|s4       time a servo's PWM pulse (debug build)");
 #endif
@@ -824,6 +834,96 @@ void Console::cmdJog(int argc, char** argv) {
     out().printf("m%u jog %s %.2f\r\n", m + 1, argv[2], v);
     if (StateMachine::state() != SysState::MANUAL_LOCAL_OP) {
         out().println("note: jogs only act in MANUAL - type 'manual on'");
+    }
+}
+
+// zero m1|m2 [deg] | clear     zero    (show both)
+// Stores the AS5600 angle at which the axis reads 0 deg, so an axis with no
+// endstop keeps its reference through a power cycle (Bts7960Channel::
+// applyStoredZero). [deg] says what the CURRENT position should read, for a
+// mechanism that cannot be parked exactly at zero. RAM only, like every other
+// setting, until 'cfg save'.
+void Console::cmdZero(int argc, char** argv) {
+    Snapshot s = SharedState::read();
+    if (argc < 2) {
+        for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+            if (Settings::d.zeroSet[m]) {
+                out().printf("m%u: stored zero at AS5600 angle %ld | now angle %u, pos %.2f deg\r\n",
+                              m + 1, (long)Settings::d.zeroRaw[m], s.motor[m].encRaw,
+                              s.motor[m].posDeg);
+            } else {
+                out().printf("m%u: no stored zero - 0 deg is the power-up position (or home)\r\n", m + 1);
+            }
+        }
+        out().println("usage: zero m1|m2 [deg]   (current position reads deg, default 0)");
+        out().println("       zero m1|m2 clear");
+        return;
+    }
+
+    uint8_t m;
+    if      (strcasecmp(argv[1], "m1") == 0) m = 0;
+    else if (strcasecmp(argv[1], "m2") == 0) m = 1;
+    else { out().println("usage: zero m1|m2 [deg] | clear"); return; }
+
+    if (argc >= 3 && strcasecmp(argv[2], "clear") == 0) {
+        Settings::d.zeroSet[m] = 0;
+        out().printf("m%u stored zero cleared - after 'cfg save' and a reboot, 0 deg is the\r\n"
+                     "  power-up position again (position now is unchanged)\r\n", m + 1);
+        return;
+    }
+
+    const MotorSettings& ms = Settings::d.motor[m];
+    const MotorSnap& sn = s.motor[m];
+    if (sn.backend != BACKEND_BTS7960 ||
+        ms.encoderType != (uint8_t)EncoderType::AS5600) {
+        out().printf("refused - m%u needs a bts7960 with an as5600: only an absolute encoder\r\n"
+                     "  can remember a zero through a power cycle\r\n", m + 1);
+        return;
+    }
+    if (StateMachine::state() != SysState::MANUAL_LOCAL_OP) {
+        out().println("refused - moving the reference under a running axis is unsafe: 'manual on' first");
+        return;
+    }
+    if (!sn.encHealthy || !sn.encPrimed) {
+        out().printf("refused - m%u encoder is not reading (run 'enc')\r\n", m + 1);
+        return;
+    }
+
+    float deg = 0.0f;
+    if (argc >= 3) {
+        char* end;
+        deg = strtof(argv[2], &end);
+        if (end == argv[2]) { out().println("usage: zero m1|m2 [deg] | clear"); return; }
+    }
+
+    // Same scale and sign the channel uses to turn counts into degrees.
+    float cpd = ((float)ms.countsPerRev * ms.gearRatio) / 360.0f;
+    if (cpd == 0.0f) cpd = 1.0f;
+    float fb = ms.invert ? -1.0f : 1.0f;
+    if (ms.encInvert) fb = -fb;
+    const int32_t rev = As5600::kCountsPerRev;
+    int32_t raw = ((int32_t)sn.encRaw - (int32_t)lroundf(deg * cpd * fb)) % rev;
+    if (raw < 0) raw += rev;
+
+    JogBus::set(m, JogKind::NONE, 0.0f);   // its target was in the old frame
+    Settings::d.zeroRaw[m] = raw;
+    Settings::d.zeroSet[m] = 1;
+    JogBus::requestZero(m);
+    delay(30);                             // a few control ticks to apply it
+
+    out().printf("m%u zeroed: now reads %.2f deg (stored AS5600 angle %ld)\r\n",
+                  m + 1, SharedState::read().motor[m].posDeg, (long)raw);
+    out().println("  'cfg save' to keep it through a power cycle");
+
+    float period = (float)rev / cpd;       // output deg per encoder turn
+    if (ms.travelMaxDeg - ms.travelMinDeg >= period) {
+        out().printf("  warning: travel %.0f..%.0f spans a full encoder turn (%.0f deg) - the\r\n"
+                     "  AS5600 repeats every turn, so the boot position can be a turn out.\r\n"
+                     "  A stored zero needs travel inside one turn; otherwise home this axis.\r\n",
+                      ms.travelMinDeg, ms.travelMaxDeg, period);
+    }
+    if (ms.endstopType == (uint8_t)EndstopType::LIMIT_SWITCH) {
+        out().printf("  note: m%u has a home switch - homing re-zeros on it and replaces this\r\n", m + 1);
     }
 }
 

@@ -53,6 +53,12 @@ public:
     bool    encoderHealthy() const { return _encOk; }
     const As5600& encoder() const { return _enc; }
     uint8_t encFailRun() const { return _encFails; }   // consecutive failures
+
+    // Take position from the AS5600 angle against the stored zero
+    // (Settings zeroRaw). Runs by itself on the first good sample after
+    // boot; the 'zero' command calls it again after storing a new zero.
+    // false = nothing to apply (no stored zero, no encoder sample yet).
+    bool applyStoredZero();
     const FollowMonitor& follow() const { return _follow; }
 
 private:
@@ -72,6 +78,7 @@ private:
     float       _blockSign = 0.0f;          // endstop directional interlock
     int32_t     _zeroCounts = 0;      // counts corresponding to 0 deg
     bool        _encOk = false;
+    bool        _bootZeroPending = false;   // apply the stored zero on the first sample
     uint8_t     _encFails = 0;
     uint32_t    _encLastTryMs = 0;    // retry backoff while faulty
     bool        _encResync = true;    // skip the velocity derivative next sample
