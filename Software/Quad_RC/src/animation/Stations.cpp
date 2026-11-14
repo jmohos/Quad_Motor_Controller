@@ -304,7 +304,12 @@ static constexpr float kArmsServoUp    = 135.0f;
 // any intensity. Changing a stroke above re-derives the speeds by itself.
 static constexpr float kRobotArmsDps = 45.0f;     // deg/s at 100 % intensity
 static constexpr float kRobotMoveS   = (kArmsUpDeg - kArmsDownDeg) / kRobotArmsDps;
-static constexpr float kRobotHeadDps = (kHeadRightDeg - kHeadLeftDeg) / kRobotMoveS;
+// The arms' last few degrees creep in under load, so they land ~0.5 s after
+// their nominal stroke time; the head, on its tuned gains, does not. TUNE
+// kHeadSyncTrim (measured 2026-11-14: 1.0 = head 0.5 s early) so both arrive
+// together - below 1 slows the head.
+static constexpr float kHeadSyncTrim = 0.82f;
+static constexpr float kRobotHeadDps = kHeadSyncTrim * (kHeadRightDeg - kHeadLeftDeg) / kRobotMoveS;
 static constexpr float kHeadServoDps = (kHeadServoRight - kHeadServoLeft) / kRobotMoveS;
 static constexpr float kArmsServoDps = (kArmsServoUp - kArmsServoDown) / kRobotMoveS;
 static constexpr uint32_t kRobotHoldMs = 1000;    // pause at each end
