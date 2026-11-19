@@ -667,6 +667,7 @@ adding a station is a table entry, not new code. Currently defined:
 | 6       | Robot     | both motors sweep 0 → 180° with a 1 s hold at each end, servos mirror |
 | 7       | Cheer Meter | crowd cheer meter: motor 1 turns continuously at 180 deg/s × show intensity, like the generator |
 | 8       | Lion      | rests 10 s with the lion actuator (M2, open loop, no encoder) retracting; coil (M1) rises, then the lion extends on a timer with strobes (S3) on; mane (S4) lifts once tilted; holds 10 s; coil lowers, and at 80 % height effects go off and the lion retracts |
+| 9       | Sign Flipper | figure holding a cheer sign on a crank arm: motor 1 turns continuously at 180 deg/s × show intensity (clone of station 7) |
 
 How a program is written — **all four channels in every step**. Each field
 is an array indexed by channel: `[0]`/`[1]` are motors 1/2, and the servo

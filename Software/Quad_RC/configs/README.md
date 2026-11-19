@@ -35,3 +35,4 @@ Re-capture after any bench tuning session, and commit the file.
 | 6       | Robot     | [station_6_robot.cfg](station_6_robot.cfg) | captured 2026-10-30 (BTS7960 + AS5600 on head and arms) |
 | 7       | Cheer Meter | [station_7_cheer_meter.cfg](station_7_cheer_meter.cfg) | captured 2026-11-18 (BTS7960 + AS5600 on M1, continuous spin, generator tuning) |
 | 8       | Lion      | [station_8_lion.cfg](station_8_lion.cfg) | captured 2026-10-17 (BTS7960, garage door opener) |
+| 9       | Sign Flipper | [station_9_sign_flipper.cfg](station_9_sign_flipper.cfg) | captured 2026-11-18 (BTS7960 + AS5600 on M1 crank arm, continuous spin, vel loop tuned under load) |

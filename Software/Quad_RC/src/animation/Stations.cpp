@@ -493,6 +493,28 @@ static const AnimStep kLionSteps[] = {
 };
 
 // =============================================================================
+//  Station 9 - Sign Flipper
+//  A figure holding a sign that urges the crowd to cheer. M1 (BTS7960 +
+//  AS5600) drives the sign through a crank arm, so it turns continuously -
+//  a clone of the cheer meter: speed follows show intensity, capped by
+//  m1.maxvel. Velocity only, no homing or zero. M2 and the servos are not
+//  fitted.
+//
+//  TUNE: kSignDps is the 100 % crank speed (one flip cycle per 360 deg).
+// =============================================================================
+static constexpr float kSignDps = 90.0f;    // deg/s at 100 % intensity
+
+static const AnimStep kSignFlipperSteps[] = {
+    {   .act        = {AnimAct::VELOCITY, AnimAct::NONE},
+        .deg        = {kSignDps, 0.0f},      // deg/s, scaled by intensity
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = ANIM_FOREVER },
+};
+
+// =============================================================================
 //  Registry - add a station by adding a row here.
 // =============================================================================
 static const StationProgram kPrograms[] = {
@@ -502,6 +524,7 @@ static const StationProgram kPrograms[] = {
     {6, "Robot",     100, kRobotSteps,     (uint8_t)(sizeof(kRobotSteps)     / sizeof(AnimStep))},
     {7, "Cheer Meter", 100, kCheerMeterSteps, (uint8_t)(sizeof(kCheerMeterSteps) / sizeof(AnimStep))},
     {8, "Lion",      100, kLionSteps,      (uint8_t)(sizeof(kLionSteps)      / sizeof(AnimStep))},
+    {9, "Sign Flipper", 100, kSignFlipperSteps, (uint8_t)(sizeof(kSignFlipperSteps) / sizeof(AnimStep))},
 };
 
 const StationProgram* stations_find(uint8_t stationId) {
