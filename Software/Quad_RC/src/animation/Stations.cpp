@@ -352,42 +352,25 @@ static const AnimStep kRobotSteps[] = {
 };
 
 // =============================================================================
-//  Station 7 - Meter
-//  A large analogue gauge: the needle (M1) sweeps up, holds, and falls back.
-//  M2 is unused and follows its idle policy.
+//  Station 7 - Crowd Cheer Meter
+//  M1 (BTS7960 + AS5600) turns continuously, exactly like the generator:
+//  its speed follows show intensity, so the louder the crowd, the faster it
+//  spins. Velocity only - no homing or zero needed. M2 and both servos are
+//  not fitted.
+//
+//  TUNE: kCheerDps is the 100 % speed; m1.maxvel caps it at high intensity.
+//  (Program name is "Cheer Meter" so it fits the 21-column screen.)
 // =============================================================================
-static const AnimStep kMeterSteps[] = {
-    {   .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {180.0f, 0.0f},        // needle to full scale
-        .speed      = {90.0f, 0.0f},         // fast deflection
-        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
-        .servoDeg   = {0.0f, 0.0f},
-        .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 0 },
+static constexpr float kCheerDps = 180.0f;   // deg/s at 100 % intensity
 
-    {   .act        = {AnimAct::STOP, AnimAct::NONE},
-        .deg        = {0.0f, 0.0f},
+static const AnimStep kCheerMeterSteps[] = {
+    {   .act        = {AnimAct::VELOCITY, AnimAct::NONE},
+        .deg        = {kCheerDps, 0.0f},     // deg/s, scaled by intensity
         .speed      = {0.0f, 0.0f},
         .servoAct   = {ServoAct::NONE, ServoAct::NONE},
         .servoDeg   = {0.0f, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 2000 },                // hold at full scale
-
-    {   .act        = {AnimAct::POSITION, AnimAct::NONE},
-        .deg        = {0.0f, 0.0f},          // fall back to zero
-        .speed      = {45.0f, 0.0f},         // slower return
-        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
-        .servoDeg   = {0.0f, 0.0f},
-        .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 0 },
-
-    {   .act        = {AnimAct::STOP, AnimAct::NONE},
-        .deg        = {0.0f, 0.0f},
-        .speed      = {0.0f, 0.0f},
-        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
-        .servoDeg   = {0.0f, 0.0f},
-        .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 1500 },
+        .durationMs = ANIM_FOREVER },
 };
 
 // =============================================================================
@@ -517,7 +500,7 @@ static const StationProgram kPrograms[] = {
     {4, "Crane",     100, kCraneSteps,     (uint8_t)(sizeof(kCraneSteps)     / sizeof(AnimStep))},
     {5, "Plant",     100, kPlantSteps,     (uint8_t)(sizeof(kPlantSteps)     / sizeof(AnimStep))},
     {6, "Robot",     100, kRobotSteps,     (uint8_t)(sizeof(kRobotSteps)     / sizeof(AnimStep))},
-    {7, "Meter",     100, kMeterSteps,     (uint8_t)(sizeof(kMeterSteps)     / sizeof(AnimStep))},
+    {7, "Cheer Meter", 100, kCheerMeterSteps, (uint8_t)(sizeof(kCheerMeterSteps) / sizeof(AnimStep))},
     {8, "Lion",      100, kLionSteps,      (uint8_t)(sizeof(kLionSteps)      / sizeof(AnimStep))},
 };
 

@@ -21,7 +21,7 @@ import time
 
 # Station programs defined in src/animation/Stations.cpp. A station not listed
 # here is captured as station_<id>.cfg until it gets a name.
-STATION_NAMES = {3: "generator", 4: "crane", 5: "plant", 6: "robot", 7: "meter", 8: "lion"}
+STATION_NAMES = {3: "generator", 4: "crane", 5: "plant", 6: "robot", 7: "cheer_meter", 8: "lion"}
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CFG_LINE = re.compile(r"^([a-z][a-z0-9]*\.?[a-z0-9]*)\s*=\s*(\S+)")
