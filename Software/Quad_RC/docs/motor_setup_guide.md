@@ -665,7 +665,7 @@ adding a station is a table entry, not new code. Currently defined:
 | 4       | Crane     | winch (M1) homes anvil-up to the magnet switch, then lowers the anvil 1800°; rests 10 s; knife switch (S3, 270° servo) on, 5 s; anvil lifts to 0°, holds 10 s; switch off, 5 s; repeat |
 | 5       | Plant     | grow light on a garage door track (M1, BTS7960 + AS5600, position 0 (home) ↔ 3200°, needs homing) and plant (S3, ±60°), paced by the light: left aligned (3 s); light heads right, plant chases once it is 25 % along; wait until both arrive; right aligned (3 s); the same leftwards; repeat |
 | 6       | Robot     | both motors sweep 0 → 180° with a 1 s hold at each end, servos mirror |
-| 7       | Meter     | motor 1 sweeps to 180°, holds 2 s, returns to 0°, holds 1.5 s         |
+| 7       | Cheer Meter | crowd cheer meter: motor 1 turns continuously at 180 deg/s × show intensity, like the generator |
 | 8       | Lion      | rests 10 s with the lion actuator (M2, open loop, no encoder) retracting; coil (M1) rises, then the lion extends on a timer with strobes (S3) on; mane (S4) lifts once tilted; holds 10 s; coil lowers, and at 80 % height effects go off and the lion retracts |
 
 How a program is written — **all four channels in every step**. Each field
