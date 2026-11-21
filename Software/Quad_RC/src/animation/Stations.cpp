@@ -194,10 +194,10 @@ static constexpr float    kLightLeft  = 0.0f;                  // M1 deg from ho
 // TUNE kLightRight once the track is bolted down: the goal is about 5 ft of
 // travel. Measured on the bench, 2000 deg moved the carriage 28 in, so
 // ~71.4 deg/in and 5 ft (60 in) is ~4290 deg. Going that far also needs:
-//   - m1.travelmax above the new value (now 4500 - enough for 60 in);
-//   - m1.homedist above the full track length (now 3000 - too short), and
+//   - m1.travelmax above the new value (now 4000);
+//   - m1.homedist above the full track length (now 4000), and
 //     m1.hometimeout > homedist / homespeed.
-static constexpr float    kLightRight = 3200.0f;               // M1 deg from home: right end (~45 in)
+static constexpr float    kLightRight = 3800.0f;               // M1 deg from home: right end (~53 in)
 static constexpr uint32_t kBeatMs     = 3000;                  // aligned dwell at each end
 static constexpr float    kHeadStart  = 0.25f;                 // track fraction the light leads by
 static constexpr float    kPassRight  = kLightLeft  + kHeadStart * (kLightRight - kLightLeft);
@@ -205,9 +205,10 @@ static constexpr float    kPassLeft   = kLightRight - kHeadStart * (kLightRight 
 
 static constexpr float kPlantCentre   = 90.0f;
 static constexpr float kPlantSwingDeg = 60.0f;
-static constexpr float kPlantLeft     = kPlantCentre - kPlantSwingDeg;
-static constexpr float kPlantRight    = kPlantCentre + kPlantSwingDeg;
-static constexpr float kPlantDps      = 35.0f;                 // a slow turn, deg/s @100 %
+// Swapped 2026-11-21: on the built figure the plant faced away from the light.
+static constexpr float kPlantLeft     = kPlantCentre + kPlantSwingDeg;
+static constexpr float kPlantRight    = kPlantCentre - kPlantSwingDeg;
+static constexpr float kPlantDps      = 17.5f;                 // a slow turn, deg/s @100 % (halved 2026-11-21)
 
 static const AnimStep kPlantSteps[] = {
     // 1. Light and plant both at the far left, facing each other.

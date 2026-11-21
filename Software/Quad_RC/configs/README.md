@@ -31,7 +31,7 @@ Re-capture after any bench tuning session, and commit the file.
 |---------|-----------|----------------------------------------------|--------|
 | 3       | Generator | [station_3_generator.cfg](station_3_generator.cfg) | captured from the generator board 2026-10-30 |
 | 4       | Crane     | [station_4_crane.cfg](station_4_crane.cfg) | captured 2026-10-22 (BTS7960 + AS5600 winch, homes onto the magnet) |
-| 5       | Plant     | [station_5_plant.cfg](station_5_plant.cfg) | captured from a board 2026-10-30 (M1 linear actuator, no encoder) |
+| 5       | Plant     | [station_5_plant.cfg](station_5_plant.cfg) | captured 2026-11-21 (BTS7960 + AS5600 grow-light carriage on a garage door track, travel 0-4000; S3 plant servo) |
 | 6       | Robot     | [station_6_robot.cfg](station_6_robot.cfg) | captured 2026-10-30 (BTS7960 + AS5600 on head and arms) |
 | 7       | Cheer Meter | [station_7_cheer_meter.cfg](station_7_cheer_meter.cfg) | captured 2026-11-20 (BTS7960 + AS5600 needle gauge, travel 0-120, poskp 1, velki 0.5, friction 10, stored zero set) |
 | 8       | Lion      | [station_8_lion.cfg](station_8_lion.cfg) | captured 2026-10-17 (BTS7960, garage door opener) |
