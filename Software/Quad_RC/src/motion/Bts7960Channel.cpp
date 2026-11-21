@@ -85,6 +85,12 @@ void Bts7960Channel::setPosition(float deg) {
     if (_mode != ChannelMode::POSITION) _posPid.reset();
     _mode = ChannelMode::POSITION;
     _target = constrain(deg, ms.travelMinDeg, ms.travelMaxDeg);
+    _ffDps = 0.0f;
+}
+
+void Bts7960Channel::setPositionTrack(float deg, float ffDps) {
+    setPosition(deg);
+    if (_mode == ChannelMode::POSITION) _ffDps = ffDps;
 }
 
 void Bts7960Channel::setDutyPct(float pct) {
@@ -226,7 +232,7 @@ void Bts7960Channel::update(float dt) {
             if (ms.maxVelDps > 0.0f) trav = min(trav, ms.maxVelDps);
             _posPid.setGains(ms.posKp, ms.posKi, ms.posKd);
             _posPid.setOutputLimit(trav);
-            cmdDps = _posPid.update(_target - _posDeg, dt);
+            cmdDps = _posPid.update(_target - _posDeg, dt) + _ffDps;
             break;
         }
 
@@ -266,6 +272,16 @@ void Bts7960Channel::update(float dt) {
         _velPid.setGains(ms.velKp, ms.velKi, ms.velKd);
         _velPid.setOutputLimit(100.0f);
         duty = _velPid.update(_rampVel - _velDps, dt);
+        // Friction compensation: a fixed push along the commanded motion
+        // carries the motor through its breakaway friction, so the PI only
+        // trims. Blended in over the first few deg/s so a hold at zero
+        // speed does not chatter between +f and -f.
+        if (Settings::d.frictionPct[_m] > 0) {
+            static constexpr float kFricBlendDps = 4.0f;
+            duty += (float)Settings::d.frictionPct[_m] *
+                    constrain(_rampVel / kFricBlendDps, -1.0f, 1.0f);
+            duty = constrain(duty, -100.0f, 100.0f);
+        }
     } else {
         // Open loop: best-effort mapping of the ramped speed request to duty.
         float span = (ms.maxVelDps > 0.0f) ? ms.maxVelDps : 1.0f;

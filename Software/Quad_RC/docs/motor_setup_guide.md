@@ -665,7 +665,7 @@ adding a station is a table entry, not new code. Currently defined:
 | 4       | Crane     | winch (M1) homes anvil-up to the magnet switch, then lowers the anvil 1800°; rests 10 s; knife switch (S3, 270° servo) on, 5 s; anvil lifts to 0°, holds 10 s; switch off, 5 s; repeat |
 | 5       | Plant     | grow light on a garage door track (M1, BTS7960 + AS5600, position 0 (home) ↔ 3200°, needs homing) and plant (S3, ±60°), paced by the light: left aligned (3 s); light heads right, plant chases once it is 25 % along; wait until both arrive; right aligned (3 s); the same leftwards; repeat |
 | 6       | Robot     | both motors sweep 0 → 180° with a 1 s hold at each end, servos mirror |
-| 7       | Cheer Meter | crowd cheer meter: motor 1 turns continuously at 180 deg/s × show intensity, like the generator |
+| 7       | Cheer Meter | crowd cheer meter gauge: the needle (M1, BTS7960 + AS5600, position) points to the show value - 0-100 % over 0-120° - moving to each new value in one S-curve move (eased start and landing, 60 deg/s top) and then resting braked once within 2° - it trades the last degree of pointing for stillness; a ±15° live wobble of small moves every ~2.5 s, fading out near the stops; 50 % when the master is silent; `m1.friction 10` keeps slow motion from stick-slipping. Zero the needle on the 0 % mark with `zero m1` + `cfg save` |
 | 8       | Lion      | rests 10 s with the lion actuator (M2, open loop, no encoder) retracting; coil (M1) rises, then the lion extends on a timer with strobes (S3) on; mane (S4) lifts once tilted; holds 10 s; coil lowers, and at 80 % height effects go off and the lion retracts |
 | 9       | Sign Flipper | figure holding a cheer sign on a crank arm: motor 1 turns continuously at 180 deg/s × show intensity (clone of station 7) |
 
@@ -941,6 +941,7 @@ m1.idle         = coast      # BTS: coast still BRAKES - driver enables are not 
 | `mN.velkp`         | gain                    | *both, differs* | **RC:** Roboclaw gain, QPPS domain, pushed to the controller. **BTS:** Pico gain, **%duty per deg/s**                      |
 | `mN.velki`         | gain                    | *both, differs* | **RC:** as above. **BTS:** Pico gain, **%duty per deg** of accumulated error                                               |
 | `mN.velkd`         | gain                    | *both, differs* | **RC:** as above. **BTS:** Pico gain, **%duty per deg/s²**                                                                 |
+| `mN.friction`      | %duty, 0-100            | **bts7960**     | **BTS:** fixed push added along the commanded motion to cancel gearmotor breakaway friction, so slow moves glide instead of stick-slipping (0 = off). Set below the breakaway duty — too high chatters (station 7 uses 10). **RC:** unused |
 | `mN.velmaxqpps`    | QPPS                    | **roboclaw**    | **RC:** encoder counts/sec free-run from autotune; scales the Roboclaw PID. **BTS:** unused — `maxvel` is the clamp        |
 | `mN.poskp/ki/kd`   | float                   | both            | Pico position outer-loop PID                                                                                               |
 | `mN.travelmin/max` | deg                     | both            | position-command clamp; also the safety clamp for animation steps                                                          |

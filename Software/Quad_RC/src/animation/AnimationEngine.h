@@ -61,6 +61,12 @@ public:
     static uint8_t     stepCount()    { return _prog ? _prog->stepCount : 0; }
     static uint8_t     defaultIntensity();
 
+    // GAUGE: where motor m's needle is told to point right now - full scale
+    // x intensity (0-100 %) plus the wobble, clamped to travel. Pure, so the
+    // console can show the same number the engine commands.
+    static float gaugeTargetDeg(const AnimStep& s, uint8_t m, uint8_t intensity,
+                                uint32_t nowMs);
+
     // Program table, for describing a step (const data, safe from any core).
     static const StationProgram* program() { return _prog; }
 
@@ -72,9 +78,11 @@ public:
     static const AnimEvent& event(uint32_t seq) { return _log[seq % ANIM_LOG_LEN]; }
 
 private:
-    static void applyStep(const AnimStep& s, uint8_t intensity,
-                          MotorChannel* const* motors, ServoChannel* servos,
-                          bool* motorDriven);
+    static void applyStep(const AnimStep& s, uint8_t intensity, uint32_t nowMs,
+                          float dt, MotorChannel* const* motors,
+                          ServoChannel* servos, bool* motorDriven);
+    static void driveGauge(const AnimStep& s, uint8_t m, uint8_t intensity,
+                           uint32_t nowMs, float dt, MotorChannel* ch);
     static uint32_t arrivalTimeoutMs(const AnimStep& s, uint8_t intensity,
                                      MotorChannel* const* motors,
                                      ServoChannel* servos);
@@ -92,5 +100,22 @@ private:
     static bool     _stepEntered;
     static StepEnd  _pendingCause;     // why the step about to be entered began
     static AnimEvent _log[ANIM_LOG_LEN];
+
+    // GAUGE path planner state, per motor: the eased reference the needle
+    // follows (value part only - the wobble rides on top).
+    struct GaugeTrack {
+        bool     live;
+        float    p, v, a;          // planned position / speed / accel now
+        float    c[6];             // current move: quintic coefficients
+        float    dest;             // where the current move ends
+        float    durS;             // its duration
+        uint32_t startMs;
+        float    offset;           // live-wobble offset from the reading
+        uint32_t nextWobbleMs;
+        bool     resting;          // move done and close enough: braked
+    };
+    static GaugeTrack _gauge[Board::NUM_MOTORS];
+    static void gaugePlan(GaugeTrack& g, float dest, float vmax, float amax,
+                          float minS, uint32_t nowMs);
     static uint32_t  _logSeq;
 };

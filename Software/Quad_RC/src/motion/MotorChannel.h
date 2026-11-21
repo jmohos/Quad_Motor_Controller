@@ -30,6 +30,12 @@ public:
     virtual void setPosition(float deg) = 0;   // clamped to travel limits
     virtual void setDutyPct(float pct) = 0;    // -100..100, open loop
 
+    // Follow a moving position reference: deg is where it should be now and
+    // ffDps how fast that reference is moving, fed straight to the speed
+    // loop so the axis tracks a planned path instead of lagging behind it.
+    // Backends without feedforward just servo to deg.
+    virtual void setPositionTrack(float deg, float ffDps) { (void)ffDps; setPosition(deg); }
+
     // Transient speed limit for subsequent position moves (the animation
     // engine stages per-step speeds through this). 0 restores the motor's
     // configured traverseVelDps. Never writes to Settings.

@@ -36,6 +36,7 @@ public:
 
     void setVelocity(float dps) override;
     void setPosition(float deg) override;
+    void setPositionTrack(float deg, float ffDps) override;
     void setDutyPct(float pct) override;
     void setTraverseSpeed(float dps) override { _traverseOverride = max(0.0f, dps); }
     void blockDirection(float sign) override  { _blockSign = sign; }
@@ -75,6 +76,7 @@ private:
     float       _rampVel = 0.0f;
     float       _outDuty = 0.0f;
     float       _traverseOverride = 0.0f;   // 0 = use configured traversevel
+    float       _ffDps = 0.0f;              // position-track feedforward speed
     float       _blockSign = 0.0f;          // endstop directional interlock
     int32_t     _zeroCounts = 0;      // counts corresponding to 0 deg
     bool        _encOk = false;

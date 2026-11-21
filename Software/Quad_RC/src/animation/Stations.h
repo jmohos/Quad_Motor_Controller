@@ -22,6 +22,10 @@
 //  targets are always reached, the figure just moves slower or faster. Dwell
 //  durations are deliberately unscaled so a show can slow the motion without
 //  stretching the pauses. A motor marked fixedSpeed opts out of the scaling.
+//
+//  The one exception is GAUGE: there intensity is the VALUE being shown, not
+//  a speed. A gauge motor points to deg[] x intensity/100 (0-100 %, clamped),
+//  moving at its unscaled .speed, so the master's value sets the needle.
 // =============================================================================
 #include <Arduino.h>
 #include "../board/Board.h"
@@ -33,6 +37,10 @@ enum class AnimAct : uint8_t {
     STOP,        // actively hold zero speed
     DUTY,        // open-loop drive at deg[] percent, -100..+100 - needs no
                  // encoder, e.g. an actuator that stops on its own limits
+    GAUGE,       // point to deg[] (full scale) x show intensity 0-100 %,
+                 // plus the optional wobble - a needle reading the master's
+                 // value. Needs an encoder; never waited on, so use it in an
+                 // ANIM_FOREVER (or timed) step
 };
 
 // Servos (motors 3/4) are position-only by nature and hold whatever they
@@ -53,7 +61,9 @@ struct AnimStep {
     float    deg[Board::NUM_MOTORS];        // POSITION: absolute degrees
                                             // VELOCITY: deg/s
                                             // DUTY: percent, -100..+100
+                                            // GAUGE: degrees at 100 %
     float    speed[Board::NUM_MOTORS];      // POSITION traverse deg/s @100%;
+                                            // GAUGE: needle deg/s (unscaled);
                                             // 0 = use the motor's traversevel
 
     // Servos 3/4 - same shape, so a step reads uniformly across all four
@@ -80,6 +90,20 @@ struct AnimStep {
     // another mid-move. 0 = no trigger.
     uint8_t  passMotor;
     float    passDeg;
+
+    // GAUGE only: live wobble, so the needle reads like a live measurement.
+    // About every wobbleMs (jittered +-30 %) the needle eases to a fresh
+    // random offset within +-wobbleDeg of the reading and rests there. It
+    // shrinks near either stop, so at 0 % / 100 % the needle rests still.
+    // 0 = steady needle.
+    float    wobbleDeg[Board::NUM_MOTORS];
+    uint32_t wobbleMs;
+
+    // GAUGE only: the shortest time any needle move takes. Every change of
+    // reading is one planned S-curve move (eased start and landing, a
+    // definite finish); longer moves are paced by .speed and the motor's
+    // accel. Longer = lazier, heavier-looking needle.
+    uint32_t smoothMs;
 };
 
 // Sentinel for a step that never advances on its own (continuous motion).

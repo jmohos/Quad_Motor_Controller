@@ -67,7 +67,10 @@ struct Snapshot {
     bool     homingRunning;        // any axis mid-sequence right now
 
     uint8_t  animState;            // ANIMCOM_STATE_*
-    uint8_t  animIntensity;        // percent
+    uint8_t  animIntensity;        // percent, as the master sent it
+    uint8_t  animEffIntensity;     // percent the program actually plays at
+                                   // (the station default when performing
+                                   // locally with the master silent)
     uint8_t  animStep, animSteps;  // program position
     bool     animStepRunning;      // a step is in progress (show running)
     uint32_t animStepElapsedMs;    // time in the current step
