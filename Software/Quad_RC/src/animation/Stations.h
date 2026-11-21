@@ -109,12 +109,26 @@ struct AnimStep {
 // Sentinel for a step that never advances on its own (continuous motion).
 static constexpr uint32_t ANIM_FOREVER = 0xFFFFFFFFu;
 
+// One beat of an offline intensity cycle: play at `intensity` for `ms`.
+struct OfflineBeat {
+    uint8_t  intensity;                     // percent, 0-200
+    uint32_t ms;                            // how long this beat lasts
+};
+
 struct StationProgram {
     uint8_t         stationId;
     const char*     name;
     uint8_t         defaultIntensity;       // used in OFFLINE_LOCAL_OP
     const AnimStep* steps;
     uint8_t         stepCount;
+
+    // Optional: with the master silent (OFFLINE_LOCAL_OP + autorun), cycle
+    // the show intensity through these beats, looping, instead of holding
+    // defaultIntensity. For a GAUGE this is the demo the needle plays when
+    // no controller is talking. The cycle restarts at its first beat each
+    // time the link drops. nullptr = use defaultIntensity.
+    const OfflineBeat* offline;
+    uint8_t            offlineCount;
 };
 
 // Returns nullptr when this station ID has no program defined.

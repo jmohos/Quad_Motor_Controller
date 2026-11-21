@@ -60,6 +60,9 @@ public:
     static uint8_t     stepIndex()    { return _step; }
     static uint8_t     stepCount()    { return _prog ? _prog->stepCount : 0; }
     static uint8_t     defaultIntensity();
+    // Intensity to play msOffline into a master-silent spell: the program's
+    // offline cycle if it has one, else defaultIntensity().
+    static uint8_t     offlineIntensity(uint32_t msOffline);
 
     // GAUGE: where motor m's needle is told to point right now - full scale
     // x intensity (0-100 %) plus the wobble, clamped to travel. Pure, so the
