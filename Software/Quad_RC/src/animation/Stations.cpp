@@ -362,7 +362,10 @@ static const AnimStep kRobotSteps[] = {
 //  is the bottom of the scale, 100 % the top (kMeterFullDeg); anything past
 //  100 % pins it at full scale. A +-15 deg live wobble keeps it looking like
 //  a real measurement (from the original Wiper_Servo_Motor meter). With no
-//  controller on the bus it shows the 50 % default.
+//  controller on the bus (link timed out, autorun on) it plays a demo
+//  instead: sweep 0 -> 100 % in ~3 s, rest 1 s, back to 0 in ~3 s, rest 1 s,
+//  repeat (kCheerMeterOffline). As soon as the controller talks again the
+//  needle follows its value.
 //
 //  The needle angle is absolute: zero the AS5600 with the needle on the
 //  0 % mark ('zero m1', then 'cfg save') - no homing switch needed. Set
@@ -381,7 +384,8 @@ static const AnimStep kRobotSteps[] = {
 static constexpr float    kMeterFullDeg   = 120.0f;   // needle angle at 100 % (side panels)
 static constexpr float    kMeterWobbleDeg = 15.0f;    // +- live wobble
 static constexpr uint32_t kMeterWobbleMs  = 2500;     // ~time between wobble moves
-static constexpr float    kMeterNeedleDps = 60.0f;    // needle top speed, unscaled
+// Full-scale move time = 1.875 x span / top speed: 120 deg at 75 = 3.0 s.
+static constexpr float    kMeterNeedleDps = 75.0f;    // needle top speed, unscaled
 static constexpr uint32_t kMeterMoveMs    = 800;      // shortest needle move
 
 static const AnimStep kCheerMeterSteps[] = {
@@ -396,6 +400,13 @@ static const AnimStep kCheerMeterSteps[] = {
         .wobbleDeg  = {kMeterWobbleDeg, 0.0f},
         .wobbleMs   = kMeterWobbleMs,
         .smoothMs   = kMeterMoveMs },
+};
+
+// Offline demo: each beat is the ~3 s sweep plus a 1 s rest at the stop.
+static constexpr uint32_t kMeterDemoBeatMs = 4000;
+static const OfflineBeat kCheerMeterOffline[] = {
+    {100, kMeterDemoBeatMs},
+    {  0, kMeterDemoBeatMs},
 };
 
 // =============================================================================
@@ -547,7 +558,8 @@ static const StationProgram kPrograms[] = {
     {4, "Crane",     100, kCraneSteps,     (uint8_t)(sizeof(kCraneSteps)     / sizeof(AnimStep))},
     {5, "Plant",     100, kPlantSteps,     (uint8_t)(sizeof(kPlantSteps)     / sizeof(AnimStep))},
     {6, "Robot",     100, kRobotSteps,     (uint8_t)(sizeof(kRobotSteps)     / sizeof(AnimStep))},
-    {7, "Cheer Meter",  50, kCheerMeterSteps, (uint8_t)(sizeof(kCheerMeterSteps) / sizeof(AnimStep))},
+    {7, "Cheer Meter",  50, kCheerMeterSteps, (uint8_t)(sizeof(kCheerMeterSteps) / sizeof(AnimStep)),
+        kCheerMeterOffline, (uint8_t)(sizeof(kCheerMeterOffline) / sizeof(OfflineBeat))},
     {8, "Lion",      100, kLionSteps,      (uint8_t)(sizeof(kLionSteps)      / sizeof(AnimStep))},
     {9, "Sign Flipper", 100, kSignFlipperSteps, (uint8_t)(sizeof(kSignFlipperSteps) / sizeof(AnimStep))},
 };

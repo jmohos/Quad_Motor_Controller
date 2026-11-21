@@ -56,6 +56,19 @@ uint8_t AnimationEngine::defaultIntensity() {
     return _prog ? _prog->defaultIntensity : 100;
 }
 
+uint8_t AnimationEngine::offlineIntensity(uint32_t msOffline) {
+    if (!_prog || !_prog->offline || _prog->offlineCount == 0) return defaultIntensity();
+    uint32_t cycle = 0;
+    for (uint8_t i = 0; i < _prog->offlineCount; i++) cycle += _prog->offline[i].ms;
+    if (cycle == 0) return _prog->offline[0].intensity;
+    uint32_t t = msOffline % cycle;
+    for (uint8_t i = 0; i < _prog->offlineCount; i++) {
+        if (t < _prog->offline[i].ms) return _prog->offline[i].intensity;
+        t -= _prog->offline[i].ms;
+    }
+    return _prog->offline[_prog->offlineCount - 1].intensity;
+}
+
 // Programs give absolute degrees; the installer's travel limits are the
 // safety clamp, so a program can never drive a figure past them.
 static float clampToTravel(uint8_t m, float deg) {
