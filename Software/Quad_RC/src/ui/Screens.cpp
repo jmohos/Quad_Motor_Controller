@@ -6,6 +6,7 @@
 #include "../motion/RoboclawChannel.h"
 #include "../system/Faults.h"
 #include "../system/JogBus.h"
+#include "../system/LocalControl.h"
 #include "../system/Settings.h"
 #include "../system/StateMachine.h"
 
@@ -570,8 +571,84 @@ public:
 };
 
 // =============================================================================
+//  Local speed - the ONLY screen of a stand-alone station (e.g. the Volcano)
+//
+//  Click toggles run / stop; turning sets the speed. With a fault active a
+//  click acknowledges it instead, so the operator is never stuck.
+// =============================================================================
+class LocalSpeedScreen : public Screen {
+public:
+    const char* name() const override { return AnimationEngine::programName(); }
+
+    void setup(const LocalSpeed* spec) {
+        _spec = spec;
+        LocalControl::begin(spec->defaultRpm, Settings::d.autoRun != 0);
+    }
+
+    bool onEvent(KnobEvent e) override {
+        if (!_spec) return true;
+        if (e == KnobEvent::CLICK) {
+            Snapshot s = SharedState::read();
+            if (s.state == SysState::FAULT || s.faultsActive || s.faultsLatched) {
+                StateMachine::requestFaultAck();
+            } else {
+                LocalControl::setRunning(!LocalControl::running());
+            }
+            Tft::invalidate();
+        } else if (e == KnobEvent::TURN_CW || e == KnobEvent::TURN_CCW) {
+            // The knob reports CCW for a clockwise turn on this panel, so speed
+            // goes up on TURN_CCW: clockwise = faster, as an operator expects.
+            float step = (e == KnobEvent::TURN_CCW) ? _spec->stepRpm : -_spec->stepRpm;
+            LocalControl::setRpm(constrain(LocalControl::rpm() + step,
+                                           _spec->minRpm, _spec->maxRpm));
+        }
+        return true;                       // there is nowhere else to go
+    }
+
+    void draw(const Snapshot& s) override {
+        bool run = LocalControl::running();
+        bool fault = s.state == SysState::FAULT || s.faultsActive;
+        Tft::field(0, X0, rowY(0), 2, fault ? Theme::FAULT : (run ? Theme::RUN : Theme::IDLE),
+                   10, "%s", fault ? "FAULT" : (run ? "RUNNING" : "STOPPED"));
+
+        Tft::rule(rowY(2) + 2);
+        Tft::field(1, X0, rowY(3), 1, Theme::LABEL, 21, "speed");
+        Tft::field(2, X0, rowY(4), 3, Theme::DATA, 4, "%4.1f", LocalControl::rpm());
+        Tft::field(3, X0 + 13 * Tft::CHAR_W, rowY(5), 1, Theme::LABEL, 8, "RPM");
+
+        float actual = s.motor[0].velDps / 6.0f;
+        Tft::field(4, X0, rowY(7), 1, Theme::DATA, 21, "actual   %6.1f RPM", fabsf(actual));
+        Tft::field(5, X0, rowY(8), 1, Theme::LABEL, 21, "range   %4.1f-%4.1f",
+                   _spec ? _spec->minRpm : 0.0f, _spec ? _spec->maxRpm : 0.0f);
+
+        Tft::rule(rowY(9) + 2);
+        if (s.faultsActive || s.faultsLatched) {
+            Tft::field(6, X0, rowY(10), 1, s.faultsActive ? Theme::FAULT : Theme::CAUTION, 21,
+                       "%-21.21s", firstFault(s));
+            Tft::field(7, X0, rowY(11), 1, Theme::LABEL, 21, "click: acknowledge");
+            Tft::field(8, X0, rowY(12), 1, Theme::LABEL, 21, "");
+        } else {
+            Tft::field(6, X0, rowY(10), 1, Theme::LABEL, 21, "turn:  speed");
+            Tft::field(7, X0, rowY(11), 1, Theme::LABEL, 21, "click: %s", run ? "stop" : "run");
+            Tft::field(8, X0, rowY(12), 1, Theme::LABEL, 21, "");
+        }
+    }
+
+private:
+    static const char* firstFault(const Snapshot& s) {
+        for (uint8_t b = 0; b < FAULT_COUNT; b++) {
+            if ((s.faultsActive | s.faultsLatched) & (1u << b)) return Faults::name((FaultBit)b);
+        }
+        return "";
+    }
+
+    const LocalSpeed* _spec = nullptr;
+};
+
+// =============================================================================
 
 static BootScreen    g_boot;
+static LocalSpeedScreen g_local;
 static StatusScreen  g_status;
 static ChannelScreen g_channel;
 static HomingScreen  g_homing;
@@ -593,6 +670,17 @@ Screen* screens_get(uint8_t id) {
 }
 
 Screen* screens_boot() { return &g_boot; }
+
+Screen* screens_local() {
+    static bool checked = false;
+    static bool isLocal = false;
+    if (!checked) {
+        checked = true;
+        const StationProgram* p = stations_find(Settings::activeStationId());
+        if (p && p->local) { g_local.setup(p->local); isLocal = true; }
+    }
+    return isLocal ? &g_local : nullptr;
+}
 
 int8_t screens_takeChannelRequest() { return g_status.takeChannelRequest(); }
 void   screens_selectChannel(uint8_t ch) { g_channel.select(ch); }

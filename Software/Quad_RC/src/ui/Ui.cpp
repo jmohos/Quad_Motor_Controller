@@ -17,6 +17,7 @@ void Ui::begin() {
     Tft::begin();
     KnobInput::begin();
     Tft::clear();
+    screens_local();      // a stand-alone station seeds its run/speed here
 }
 
 void Ui::showScreen(uint8_t idx) {
@@ -31,6 +32,9 @@ void Ui::showScreen(uint8_t idx) {
 void Ui::handle(KnobEvent e) {
     // Any input leaves the boot splash - it is a self test, not a screen.
     if (s_booting) { showScreen(SCREEN_STATUS); return; }
+
+    // A stand-alone station has one screen, and it takes every event.
+    if (Screen* local = screens_local()) { local->onEvent(e); return; }
 
     Screen* s = screens_get(_screen);
 
@@ -64,7 +68,8 @@ void Ui::render(bool force) {
 
     // Auto-surface, never lock: bring the relevant screen forward once when
     // something happens, then leave the operator free to navigate away.
-    if (!s_booting) {
+    Screen* local = screens_local();
+    if (!s_booting && !local) {
         if (s.state == SysState::FAULT) {
             if (!_forcedToFault) { showScreen(SCREEN_FAULTS); _forcedToFault = true; }
         } else {
@@ -79,7 +84,7 @@ void Ui::render(bool force) {
 
     if (force) Tft::invalidate();
 
-    Screen* scr = s_booting ? screens_boot() : screens_get(_screen);
+    Screen* scr = s_booting ? screens_boot() : (local ? local : screens_get(_screen));
 
     if (scr->showsChrome()) {
         char right[12];
@@ -87,8 +92,9 @@ void Ui::render(bool force) {
         Tft::banner(sysStateName(s.state), right, Theme::stateColor(s.state));
 
         char title[22];
-        snprintf(title, sizeof(title), "%-14s%u/%u", scr->name(),
-                 _screen + 1, (unsigned)SCREEN_COUNT);
+        if (local) snprintf(title, sizeof(title), "%s", scr->name());
+        else       snprintf(title, sizeof(title), "%-14s%u/%u", scr->name(),
+                            _screen + 1, (unsigned)SCREEN_COUNT);
         Tft::titleBar(title);
     }
 

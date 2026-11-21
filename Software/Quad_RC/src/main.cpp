@@ -25,6 +25,7 @@
 #include "system/AnimBus.h"
 #include "system/Faults.h"
 #include "system/JogBus.h"
+#include "system/LocalControl.h"
 #include "system/Settings.h"
 #include "system/SharedState.h"
 #include "system/StateMachine.h"
@@ -232,7 +233,17 @@ static void applyStateToChannels(SysState state, float dt, uint32_t nowMs,
     case SysState::ONLINE_REMOTE_OP:
     case SysState::OFFLINE_LOCAL_OP: {
         AnimShowState eff = show;
-        if (state == SysState::OFFLINE_LOCAL_OP && Settings::d.autoRun &&
+        const StationProgram* prog = AnimationEngine::program();
+        if (prog && prog->local && !AnimComSlave::controlSimulated()) {
+            // Stand-alone station: the knob is the show controller, whatever
+            // the master link is doing. Stopped hands the motor to its idle
+            // policy (hold = ramp down at accel); running plays the program
+            // at the knob's speed as a fraction of the program's max.
+            g_offlinePlaying = false;
+            eff.state = LocalControl::running() ? ANIMCOM_STATE_RUN_AUTO : ANIMCOM_STATE_STOP;
+            float frac = LocalControl::rpm() / prog->local->maxRpm;
+            eff.intensity = (uint8_t)constrain(lroundf(frac * 100.0f), 0L, 100L);
+        } else if (state == SysState::OFFLINE_LOCAL_OP && Settings::d.autoRun &&
             !AnimComSlave::controlSimulated()) {
             // Master silent and this station is configured to carry on
             // (plan D4): perform locally at the program's default intensity,

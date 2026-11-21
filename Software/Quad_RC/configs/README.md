@@ -36,3 +36,4 @@ Re-capture after any bench tuning session, and commit the file.
 | 7       | Cheer Meter | [station_7_cheer_meter.cfg](station_7_cheer_meter.cfg) | captured 2026-11-20 (BTS7960 + AS5600 needle gauge, travel 0-120, poskp 1, velki 0.5, friction 10, stored zero set) |
 | 8       | Lion      | [station_8_lion.cfg](station_8_lion.cfg) | captured 2026-10-17 (BTS7960, garage door opener) |
 | 9       | Sign Flipper | [station_9_sign_flipper.cfg](station_9_sign_flipper.cfg) | captured 2026-11-18 (BTS7960 + AS5600 on M1 crank arm, continuous spin, vel loop tuned under load) |
+| 20      | Volcano   | [station_20_volcano.cfg](station_20_volcano.cfg) | captured 2026-11-20, stand-alone satellite (Roboclaw + quad encoder on M1, no endstop, knob run/stop + 1-10 RPM, accel 9); M1 tuning seeded from the wheelchair motor example |

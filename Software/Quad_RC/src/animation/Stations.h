@@ -115,6 +115,17 @@ struct OfflineBeat {
     uint32_t ms;                            // how long this beat lasts
 };
 
+// A stand-alone station run from its own knob instead of the master: the
+// knob click toggles run/stop and turning it sets the speed. The program's
+// VELOCITY steps are written at maxRpm (deg/s = 6 x rpm); the knob speed
+// plays them at rpm/maxRpm, i.e. as the show intensity. Speed changes and
+// stops ramp at the motor's accel; m.idle hold makes the stop a gentle
+// ramp down rather than a coast.
+struct LocalSpeed {
+    float minRpm, maxRpm, defaultRpm;
+    float stepRpm;                          // per knob detent
+};
+
 struct StationProgram {
     uint8_t         stationId;
     const char*     name;
@@ -129,6 +140,11 @@ struct StationProgram {
     // time the link drops. nullptr = use defaultIntensity.
     const OfflineBeat* offline;
     uint8_t            offlineCount;
+
+    // Optional: run from the local knob, ignoring the master entirely, with
+    // a single dedicated screen (see LocalSpeed). Boots running when autorun
+    // is on, stopped when off. nullptr = a normal show station.
+    const LocalSpeed*  local;
 };
 
 // Returns nullptr when this station ID has no program defined.
