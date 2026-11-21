@@ -33,6 +33,6 @@ Re-capture after any bench tuning session, and commit the file.
 | 4       | Crane     | [station_4_crane.cfg](station_4_crane.cfg) | captured 2026-10-22 (BTS7960 + AS5600 winch, homes onto the magnet) |
 | 5       | Plant     | [station_5_plant.cfg](station_5_plant.cfg) | captured from a board 2026-10-30 (M1 linear actuator, no encoder) |
 | 6       | Robot     | [station_6_robot.cfg](station_6_robot.cfg) | captured 2026-10-30 (BTS7960 + AS5600 on head and arms) |
-| 7       | Cheer Meter | [station_7_cheer_meter.cfg](station_7_cheer_meter.cfg) | captured 2026-11-20 (BTS7960 + AS5600 on M1, continuous spin, vel gains from station 9) |
+| 7       | Cheer Meter | [station_7_cheer_meter.cfg](station_7_cheer_meter.cfg) | captured 2026-11-20 (BTS7960 + AS5600 needle gauge, travel 0-120, poskp 6, friction 10, stored zero set) |
 | 8       | Lion      | [station_8_lion.cfg](station_8_lion.cfg) | captured 2026-10-17 (BTS7960, garage door opener) |
 | 9       | Sign Flipper | [station_9_sign_flipper.cfg](station_9_sign_flipper.cfg) | captured 2026-11-18 (BTS7960 + AS5600 on M1 crank arm, continuous spin, vel loop tuned under load) |

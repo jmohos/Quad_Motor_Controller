@@ -49,6 +49,7 @@ static MotorChannel*   g_motor[Board::NUM_MOTORS] = {nullptr, nullptr};
 static uint8_t         g_backend[Board::NUM_MOTORS] = {BACKEND_NONE, BACKEND_NONE};
 static Endstop         g_endstop[Board::NUM_MOTORS];
 static ServoChannel    g_servo[Board::NUM_SERVOS];
+static uint8_t         g_effIntensity = 100;   // what the program last played at
 
 // setup() and setup1() run CONCURRENTLY on this core. Core 1 must not touch
 // Settings or the mutexes until core 0 has initialized them.
@@ -229,14 +230,18 @@ static void applyStateToChannels(SysState state, float dt, uint32_t nowMs,
     case SysState::ONLINE_REMOTE_OP:
     case SysState::OFFLINE_LOCAL_OP: {
         AnimShowState eff = show;
-        if (state == SysState::OFFLINE_LOCAL_OP && Settings::d.autoRun) {
+        if (state == SysState::OFFLINE_LOCAL_OP && Settings::d.autoRun &&
+            !AnimComSlave::controlSimulated()) {
             // Master silent and this station is configured to carry on
             // (plan D4): perform locally at the program's default intensity.
             // With autorun off we leave the last commanded show state alone,
             // so a bench board stays still until something asks it to run.
+            // A bench 'sim anim' override stands in for the master, so its
+            // state and intensity are played as given.
             eff.state     = ANIMCOM_STATE_RUN_AUTO;
             eff.intensity = AnimationEngine::defaultIntensity();
         }
+        g_effIntensity = eff.intensity;
         AnimationEngine::update(dt, nowMs, eff, g_motor, g_servo, driven);
 
         // A homed axis should never touch its switch again: zero sits
@@ -402,6 +407,7 @@ void loop1() {
     s.homingRunning = Homing::running();
     s.animState     = show.state;
     s.animIntensity = show.intensity;
+    s.animEffIntensity = g_effIntensity;
     s.animStep      = AnimationEngine::stepIndex();
     s.animSteps     = AnimationEngine::stepCount();
     s.animStepRunning   = AnimationEngine::stepRunning();

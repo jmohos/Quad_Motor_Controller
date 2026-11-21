@@ -284,6 +284,9 @@ void Console::buildFieldTable() {
         addField(pre, "zeroraw",     Field::I32, &Settings::d.zeroRaw[m], nullptr, 0,
                  "   # RC: unused - needs an AS5600",
                  "   # BTS: AS5600 angle 0..4095 at 0 deg");
+        addField(pre, "friction",    Field::U8,  &Settings::d.frictionPct[m], nullptr, 0,
+                 "   # RC: unused",
+                 "   # BTS: %duty added along the motion to cancel breakaway friction (0 = off)");
     }
 
     for (uint8_t s = 0; s < Board::NUM_SERVOS; s++) {
@@ -1111,6 +1114,18 @@ static void printStepCommands(const AnimStep& st, uint8_t intensity) {
                               capped ? " (maxvel cap)" : "");
                 break;
             }
+            case AnimAct::GAUGE: {
+                const MotorSettings& ms = Settings::d.motor[m];
+                float vel = (st.speed[m] > 0.0f) ? st.speed[m] : ms.traverseVelDps;
+                if (ms.maxVelDps > 0.0f) vel = min(vel, ms.maxVelDps);
+                out().printf("gauge %u%% of %.0f deg -> %.1f deg", min(intensity, (uint8_t)100),
+                              st.deg[m],
+                              AnimationEngine::gaugeTargetDeg(st, m, intensity, millis()));
+                if (st.wobbleDeg[m] != 0.0f && st.wobbleMs > 0)
+                    out().printf(" (live +-%.0f every ~%.1f s)", st.wobbleDeg[m], st.wobbleMs * 0.001f);
+                out().printf(" @ %.0f deg/s", vel);
+                break;
+            }
             case AnimAct::VELOCITY: out().printf("vel %.1f deg/s", st.deg[m]);   break;
             case AnimAct::DUTY:     out().printf("duty %+.0f%%", st.deg[m]);     break;
             case AnimAct::STOP:     out().print("stop");                        break;
@@ -1235,7 +1250,7 @@ void Console::cmdAnim(int argc, char** argv) {
     } else if (const AnimStep* st = progStep(s.animStep)) {
         out().printf("step      : %u/%u %s - %.1f s in\r\n", s.animStep + 1,
                       s.animSteps, stepLabel(s.animStep), s.animStepElapsedMs * 0.001f);
-        printStepCommands(*st, s.animIntensity);
+        printStepCommands(*st, s.animEffIntensity);
         printStepWait(*st, s);
     }
     out().printf("show      : %s intensity %u%%%s\r\n",

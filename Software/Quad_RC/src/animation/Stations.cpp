@@ -7,8 +7,10 @@
 //  channels appear in every step, and each array is indexed by channel:
 //  [0] and [1] are motors 1/2, servo arrays are servos 3/4.
 //
-//      .act        motor 1/2: POSITION, VELOCITY, DUTY, STOP, or NONE (leave
-//                  it alone - it follows its idle policy and goes limp)
+//      .act        motor 1/2: POSITION, VELOCITY, DUTY, GAUGE, STOP, or NONE
+//                  (leave it alone - it follows its idle policy and goes limp)
+//                  GAUGE: point to .deg x show intensity (0-100 %) - the
+//                  intensity is the value shown, not a speed (see Meter)
 //      .deg        POSITION: absolute output-shaft DEGREES (clamped to the
 //                  motor's travelmin..travelmax)
 //                  VELOCITY: deg/s
@@ -32,6 +34,8 @@
 //      .fixedSpeed motor 1/2: true = .speed ignores show intensity
 //      .passMotor  1 or 2: an arrival step ends as soon as that motor
 //      .passDeg    passes passDeg heading for its target (see Lion, below)
+//      .wobbleDeg  GAUGE only: +- sine added to the needle target, with
+//      .wobbleMs   period wobbleMs, for a "live" reading (see Meter)
 //
 //  Channels are independent WITHIN a step and synchronised BY the step: the
 //  program does not move to the next beat until this one's end condition is
@@ -353,24 +357,45 @@ static const AnimStep kRobotSteps[] = {
 
 // =============================================================================
 //  Station 7 - Crowd Cheer Meter
-//  M1 (BTS7960 + AS5600) turns continuously, exactly like the generator:
-//  its speed follows show intensity, so the louder the crowd, the faster it
-//  spins. Velocity only - no homing or zero needed. M2 and both servos are
-//  not fitted.
+//  A large analogue gauge. The needle (M1, BTS7960 + AS5600, position mode)
+//  points to the value the animation controller sends: show intensity 0 %
+//  is the bottom of the scale, 100 % the top (kMeterFullDeg); anything past
+//  100 % pins it at full scale. A +-15 deg live wobble keeps it looking like
+//  a real measurement (from the original Wiper_Servo_Motor meter). With no
+//  controller on the bus it shows the 50 % default.
 //
-//  TUNE: kCheerDps is the 100 % speed; m1.maxvel caps it at high intensity.
+//  The needle angle is absolute: zero the AS5600 with the needle on the
+//  0 % mark ('zero m1', then 'cfg save') - no homing switch needed. Set
+//  m1.travelmin/max to 0..kMeterFullDeg as the hard stops.
+//
+//  Every change of reading is one planned S-curve move - eased start, eased
+//  landing, then a still hold - and the wobble is small moves of the same
+//  kind every ~2.5 s, not a slow sine. This gearmotor cannot crawl smoothly
+//  below ~20 deg/s (it stick-slips), so nothing here ever crawls.
+//  m1.friction cancels its breakaway so the short slow bits stay clean.
+//
+//  TUNE: kMeterFullDeg (scale span), kMeterWobbleDeg/Ms, kMeterNeedleDps
+//  (top speed), kMeterMoveMs (shortest move - longer = heavier needle).
 //  (Program name is "Cheer Meter" so it fits the 21-column screen.)
 // =============================================================================
-static constexpr float kCheerDps = 180.0f;   // deg/s at 100 % intensity
+static constexpr float    kMeterFullDeg   = 120.0f;   // needle angle at 100 % (side panels)
+static constexpr float    kMeterWobbleDeg = 15.0f;    // +- live wobble
+static constexpr uint32_t kMeterWobbleMs  = 2500;     // ~time between wobble moves
+static constexpr float    kMeterNeedleDps = 60.0f;    // needle top speed, unscaled
+static constexpr uint32_t kMeterMoveMs    = 800;      // shortest needle move
 
 static const AnimStep kCheerMeterSteps[] = {
-    {   .act        = {AnimAct::VELOCITY, AnimAct::NONE},
-        .deg        = {kCheerDps, 0.0f},     // deg/s, scaled by intensity
-        .speed      = {0.0f, 0.0f},
+    {   .label      = "reading",
+        .act        = {AnimAct::GAUGE, AnimAct::NONE},
+        .deg        = {kMeterFullDeg, 0.0f},   // full scale; x value 0-100 %
+        .speed      = {kMeterNeedleDps, 0.0f},
         .servoAct   = {ServoAct::NONE, ServoAct::NONE},
         .servoDeg   = {0.0f, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = ANIM_FOREVER },
+        .durationMs = ANIM_FOREVER,
+        .wobbleDeg  = {kMeterWobbleDeg, 0.0f},
+        .wobbleMs   = kMeterWobbleMs,
+        .smoothMs   = kMeterMoveMs },
 };
 
 // =============================================================================
@@ -522,7 +547,7 @@ static const StationProgram kPrograms[] = {
     {4, "Crane",     100, kCraneSteps,     (uint8_t)(sizeof(kCraneSteps)     / sizeof(AnimStep))},
     {5, "Plant",     100, kPlantSteps,     (uint8_t)(sizeof(kPlantSteps)     / sizeof(AnimStep))},
     {6, "Robot",     100, kRobotSteps,     (uint8_t)(sizeof(kRobotSteps)     / sizeof(AnimStep))},
-    {7, "Cheer Meter", 100, kCheerMeterSteps, (uint8_t)(sizeof(kCheerMeterSteps) / sizeof(AnimStep))},
+    {7, "Cheer Meter",  50, kCheerMeterSteps, (uint8_t)(sizeof(kCheerMeterSteps) / sizeof(AnimStep))},
     {8, "Lion",      100, kLionSteps,      (uint8_t)(sizeof(kLionSteps)      / sizeof(AnimStep))},
     {9, "Sign Flipper", 100, kSignFlipperSteps, (uint8_t)(sizeof(kSignFlipperSteps) / sizeof(AnimStep))},
 };

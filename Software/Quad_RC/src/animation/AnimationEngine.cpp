@@ -9,6 +9,7 @@ uint32_t AnimationEngine::_stepDeadlineMs = 0;
 bool     AnimationEngine::_stepEntered = false;
 StepEnd  AnimationEngine::_pendingCause = StepEnd::START;
 AnimEvent AnimationEngine::_log[ANIM_LOG_LEN] = {};
+AnimationEngine::GaugeTrack AnimationEngine::_gauge[Board::NUM_MOTORS] = {};
 uint32_t  AnimationEngine::_logSeq = 0;
 
 static constexpr float    kMinSpeedDps    = 5.0f;    // intensity floor
@@ -62,6 +63,153 @@ static float clampToTravel(uint8_t m, float deg) {
     return constrain(deg, ms.travelMinDeg, ms.travelMaxDeg);
 }
 
+// The value is a percentage of the scale: anything past 100 % pins the
+// needle at full scale rather than driving it off the dial.
+static float gaugeValueDeg(const AnimStep& s, uint8_t m, uint8_t intensity) {
+    return s.deg[m] * constrain((float)intensity, 0.0f, 100.0f) * 0.01f;
+}
+
+float AnimationEngine::gaugeTargetDeg(const AnimStep& s, uint8_t m,
+                                      uint8_t intensity, uint32_t nowMs) {
+    (void)nowMs;
+    return clampToTravel(m, gaugeValueDeg(s, m, intensity));
+}
+
+// A move is re-planned only when its destination shifts by more than this,
+// so a jittery value from the master never sets the needle creeping.
+static constexpr float kGaugeDeadbandDeg = 1.0f;
+
+// Close enough: once a move has finished and the needle is within this of
+// it, the loop lets go and the motor brakes. Chasing the last degree or two
+// through a gearmotor's stiction is what makes a needle hunt and shake, so
+// the gauge trades that last bit of pointing accuracy for stillness.
+static constexpr float kGaugeRestBandDeg = 2.0f;
+// A resting needle wakes for a new move, or if it is pushed this far off.
+static constexpr float kGaugeWakeBandDeg = 4.0f;
+
+// Small, fast PRNG for the live wobble - looks random, costs nothing.
+static uint32_t s_gaugeRng = 0x9E3779B9u;
+static float gaugeRand() {                       // uniform -1..1
+    s_gaugeRng = s_gaugeRng * 1664525u + 1013904223u;
+    return (float)(s_gaugeRng >> 8) * (2.0f / 16777216.0f) - 1.0f;
+}
+
+// Start a minimum-jerk move from the planned state (p, v, a) to dest.
+// Quintic with zero speed and acceleration at the end: an S-curve that eases
+// in and out but FINISHES, so the needle passes through the slow speeds a
+// gearmotor cannot do smoothly only briefly, then simply holds.
+void AnimationEngine::gaugePlan(GaugeTrack& g, float dest, float vmax, float amax,
+                                float minS, uint32_t nowMs) {
+    float d   = dest - g.p;
+    float ad  = fabsf(d);
+    // Long enough that the peak speed (1.875 d/T) and peak acceleration
+    // (5.77 d/T^2) stay inside the needle's limits.
+    float T = max(minS, max(1.875f * ad / vmax, sqrtf(5.77f * ad / amax)));
+    float v0 = g.v, a0 = g.a;
+    g.c[0] = g.p;
+    g.c[1] = v0;
+    g.c[2] = 0.5f * a0;
+    g.c[3] = (20.0f * d - 12.0f * v0 * T - 3.0f * a0 * T * T) / (2.0f * T * T * T);
+    g.c[4] = (-30.0f * d + 16.0f * v0 * T + 3.0f * a0 * T * T) / (2.0f * T * T * T * T);
+    g.c[5] = (12.0f * d - 6.0f * v0 * T - a0 * T * T) / (2.0f * T * T * T * T * T);
+    g.dest    = dest;
+    g.startMs = nowMs;
+    g.durS    = T;
+}
+
+// Plan and command one GAUGE motor for this tick.
+//
+// Each new value becomes one planned move (see gaugePlan), re-planned from
+// the current speed if the value changes mid-move. The live wobble is the
+// same kind of move: every ~wobbleMs the needle eases to a fresh random
+// offset within +-wobbleDeg of the reading and rests there, so it reads as
+// a live measurement without ever crawling. The offset shrinks near either
+// stop, so at 0 % / 100 % the needle settles and rests like a meter on its
+// pin. The motor gets the planned position plus the planned speed as
+// feedforward, so it rides the curve rather than chasing it.
+void AnimationEngine::driveGauge(const AnimStep& s, uint8_t m, uint8_t intensity,
+                                 uint32_t nowMs, float dt, MotorChannel* ch) {
+    (void)dt;
+    const MotorSettings& ms = Settings::d.motor[m];
+    GaugeTrack& g = _gauge[m];
+    const float lo = ms.travelMinDeg, hi = ms.travelMaxDeg;
+    float vmax = (s.speed[m] > 0.0f) ? s.speed[m] : ms.traverseVelDps;
+    if (ms.maxVelDps > 0.0f) vmax = min(vmax, ms.maxVelDps);
+    vmax = max(vmax, kMinSpeedDps);
+    // Keep the path's acceleration well inside the motor's, so the channel's
+    // accel ramp never has to clip it - clipping is a jerk.
+    float amax = (ms.accelDps2 > 0.0f) ? 0.7f * ms.accelDps2 : 500.0f;
+    float minS = (float)s.smoothMs * 0.001f;
+    float value = clampToTravel(m, gaugeValueDeg(s, m, intensity));
+    const float amp = fabsf(s.wobbleDeg[m]);
+
+    if (!g.live) {
+        // Start from where the needle really is, so entering the show (or
+        // recovering from a fault) never snaps it.
+        g.p = constrain(ch->positionDeg(), lo, hi);
+        g.v = g.a = 0.0f;
+        g.offset = 0.0f;
+        g.nextWobbleMs = nowMs + s.wobbleMs;
+        g.durS = 0.0f;
+        g.dest = g.p;
+        g.resting = false;
+        g.live = true;
+        gaugePlan(g, value, vmax, amax, minS, nowMs);
+    }
+
+    // Live wobble: pick a new offset now and then (interval jittered +-30 %).
+    bool wobbleDue = false;
+    if (amp > 0.0f && s.wobbleMs > 0 && (int32_t)(nowMs - g.nextWobbleMs) >= 0) {
+        g.offset = amp * gaugeRand();
+        g.nextWobbleMs = nowMs + (uint32_t)((float)s.wobbleMs * (1.0f + 0.3f * gaugeRand()));
+        wobbleDue = true;
+    }
+    float room = (amp > 0.0f) ? constrain(min(value - lo, hi - value) / amp, 0.0f, 1.0f) : 0.0f;
+    float dest = constrain(value + g.offset * room, lo, hi);
+
+    float pos = ch->positionDeg();
+    bool replan = fabsf(dest - g.dest) > kGaugeDeadbandDeg || (wobbleDue && dest != g.dest);
+    if (g.resting && !replan && fabsf(pos - g.dest) > kGaugeWakeBandDeg) replan = true;
+    if (replan) {
+        if (g.resting) {
+            // Leave rest from where the needle actually is, at standstill.
+            g.p = constrain(pos, lo, hi);
+            g.v = g.a = 0.0f;
+            g.resting = false;
+        }
+        gaugePlan(g, dest, vmax, amax, minS, nowMs);
+    }
+    if (g.resting) {
+        ch->coast();   // BTS7960: both low = brake - holds the needle still
+        return;
+    }
+
+    // Evaluate the plan.
+    float t = (float)(nowMs - g.startMs) * 0.001f;
+    if (t >= g.durS) {
+        g.p = g.dest;
+        g.v = g.a = 0.0f;
+        if (fabsf(pos - g.dest) <= kGaugeRestBandDeg) {
+            g.resting = true;
+            ch->coast();
+            return;
+        }
+    } else {
+        const float* c = g.c;
+        g.p = c[0] + t * (c[1] + t * (c[2] + t * (c[3] + t * (c[4] + t * c[5]))));
+        g.v = c[1] + t * (2.0f * c[2] + t * (3.0f * c[3] + t * (4.0f * c[4] + t * 5.0f * c[5])));
+        g.a = 2.0f * c[2] + t * (6.0f * c[3] + t * (12.0f * c[4] + t * 20.0f * c[5]));
+    }
+
+    float target = constrain(g.p, lo, hi);
+    float ff = (target == g.p) ? g.v : 0.0f;
+
+    // The position loop only trims around the planned path; give it head
+    // room above the path speed to catch up after a disturbance.
+    ch->setTraverseSpeed(vmax + 30.0f);
+    ch->setPositionTrack(target, ff);
+}
+
 // Intensity factor for one motor in this step: 1.0 when the step pins its
 // speed, so the timeout estimate and the commanded speed always agree.
 static float motorScale(const AnimStep& s, uint8_t m, uint8_t intensity) {
@@ -105,7 +253,7 @@ uint32_t AnimationEngine::arrivalTimeoutMs(const AnimStep& s, uint8_t intensity,
 }
 
 void AnimationEngine::applyStep(const AnimStep& s, uint8_t intensity,
-                                MotorChannel* const* motors,
+                                uint32_t nowMs, float dt, MotorChannel* const* motors,
                                 ServoChannel* servos, bool* motorDriven) {
     float scale = (float)intensity * 0.01f;
 
@@ -130,6 +278,13 @@ void AnimationEngine::applyStep(const AnimStep& s, uint8_t intensity,
             motorDriven[m] = true;
             break;
         }
+
+        case AnimAct::GAUGE:
+            // Intensity is the reading, so the needle speed is NOT scaled by
+            // it - a 0 % value must still move the needle home briskly.
+            driveGauge(s, m, intensity, nowMs, dt, ch);
+            motorDriven[m] = true;
+            break;
 
         case AnimAct::DUTY:
             // Open loop: no feedback, so arrival steps never wait on it -
@@ -211,6 +366,7 @@ void AnimationEngine::advance(uint32_t nowMs, StepEnd why) {
 // running, rewind to step 1, and make the next entry log a fresh start.
 void AnimationEngine::halt(uint32_t nowMs) {
     if (_stepEntered) logEvent(nowMs, StepEnd::STOPPED, _step, 0);
+    for (GaugeTrack& g : _gauge) g.live = false;
     _step = 0;
     _stepEntered = false;
     _pendingCause = StepEnd::START;
@@ -220,7 +376,6 @@ void AnimationEngine::update(float dt, uint32_t nowMs,
                              const AnimShowState& show,
                              MotorChannel* const* motors,
                              ServoChannel* servos, bool* motorDriven) {
-    (void)dt;
 
     // --- master-driven manual: program paused, master owns the channels ----
     if (show.state == ANIMCOM_STATE_MANUAL) {
@@ -264,13 +419,14 @@ void AnimationEngine::update(float dt, uint32_t nowMs,
         }
         _stepStartMs = nowMs;
         _stepEntered = true;
+        for (GaugeTrack& g : _gauge) g.live = false;   // re-seed from the needle
         // Deadline is fixed on entry - see arrivalTimeoutMs().
         _stepDeadlineMs = nowMs + arrivalTimeoutMs(s, show.intensity, motors, servos);
-        applyStep(s, show.intensity, motors, servos, motorDriven);
+        applyStep(s, show.intensity, nowMs, dt, motors, servos, motorDriven);
     } else {
         // Re-assert continuously: channels are level-driven, and intensity
         // changes from the master take effect mid-step.
-        applyStep(s, show.intensity, motors, servos, motorDriven);
+        applyStep(s, show.intensity, nowMs, dt, motors, servos, motorDriven);
         StepEnd why = stepComplete(s, nowMs, motors, servos);
         if (why != StepEnd::NONE) advance(nowMs, why);
     }

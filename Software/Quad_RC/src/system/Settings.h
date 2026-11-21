@@ -119,7 +119,13 @@ struct SettingsData {
     // homing, where it runs, still re-zeros on the switch.
     uint8_t  zeroSet[Board::NUM_MOTORS];   // 0/1
     int32_t  zeroRaw[Board::NUM_MOTORS];
-    uint8_t  reserved[14 - 5 * Board::NUM_MOTORS];  // room for future flags without a migration
+
+    // Friction compensation, %duty added in the direction of motion by the
+    // BTS7960 velocity loop (also carved from reserved: older blobs read 0 =
+    // off). It cancels a gearmotor's breakaway friction so slow moves glide
+    // instead of stick-slipping. BTS7960 + encoder only.
+    uint8_t  frictionPct[Board::NUM_MOTORS];
+    uint8_t  reserved[14 - 6 * Board::NUM_MOTORS];  // room for future flags without a migration
     uint32_t crc;                  // CRC32 of everything above, keep last
 };
 
