@@ -551,6 +551,34 @@ static const AnimStep kSignFlipperSteps[] = {
 };
 
 // =============================================================================
+//  Station 20 - Volcano (stand-alone satellite)
+//  A bird flies continuously over a volcano pouring in vinegar and baking
+//  soda. M1 is a Roboclaw motor with a quadrature encoder, velocity only, no
+//  endstop or homing; M2 and the servos are not fitted.
+//
+//  This vehicle is not on the main float's bus: it ignores the master and
+//  runs from its own knob on a single screen (LocalSpeed). Click = run /
+//  stop, turn = speed, 1-10 RPM in 0.5 RPM detents, 5 RPM at power-up.
+//  Starts and stops ramp gently at m1.accel (set low), and m1.idle hold
+//  makes a stop a ramp down rather than a coast.
+//
+//  TUNE: kVolcanoSpeed (range / default / knob step); m1.accel (ramp).
+// =============================================================================
+static constexpr LocalSpeed kVolcanoSpeed = {
+    .minRpm = 1.0f, .maxRpm = 10.0f, .defaultRpm = 5.0f, .stepRpm = 0.5f };
+
+static const AnimStep kVolcanoSteps[] = {
+    {   .label      = "flying",
+        .act        = {AnimAct::VELOCITY, AnimAct::NONE},
+        .deg        = {kVolcanoSpeed.maxRpm * 6.0f, 0.0f},   // deg/s at max rpm
+        .speed      = {0.0f, 0.0f},
+        .servoAct   = {ServoAct::NONE, ServoAct::NONE},
+        .servoDeg   = {0.0f, 0.0f},
+        .servoSpeed = {0.0f, 0.0f},
+        .durationMs = ANIM_FOREVER },
+};
+
+// =============================================================================
 //  Registry - add a station by adding a row here.
 // =============================================================================
 static const StationProgram kPrograms[] = {
@@ -562,6 +590,8 @@ static const StationProgram kPrograms[] = {
         kCheerMeterOffline, (uint8_t)(sizeof(kCheerMeterOffline) / sizeof(OfflineBeat))},
     {8, "Lion",      100, kLionSteps,      (uint8_t)(sizeof(kLionSteps)      / sizeof(AnimStep))},
     {9, "Sign Flipper", 100, kSignFlipperSteps, (uint8_t)(sizeof(kSignFlipperSteps) / sizeof(AnimStep))},
+    {20, "Volcano",  50, kVolcanoSteps,    (uint8_t)(sizeof(kVolcanoSteps)    / sizeof(AnimStep)),
+        nullptr, 0, &kVolcanoSpeed},
 };
 
 const StationProgram* stations_find(uint8_t stationId) {

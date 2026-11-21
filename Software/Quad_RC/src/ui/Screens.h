@@ -42,6 +42,10 @@ Screen* screens_get(uint8_t id);
 Screen* screens_boot();
 Screen* screens_settings();
 
+// The single screen of a stand-alone (LocalSpeed) station, or nullptr for a
+// normal show station. First call also seeds LocalControl from the program.
+Screen* screens_local();
+
 // Status screen asks Ui to open a channel; -1 when nothing was requested.
 int8_t screens_takeChannelRequest();
 void   screens_selectChannel(uint8_t ch);
