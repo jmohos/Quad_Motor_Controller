@@ -258,10 +258,12 @@ void Settings::defaults() {
     d.autoRun   = 0;
     d.endstopHitPolicy = (uint8_t)EndstopHitPolicy::REHOME;
 
+    // A Quad V1 board has no Roboclaw: its natural channel is BTS7960 + AS5600.
+    const bool v1 = Board::detected() == Board::BoardModel::QUAD_V1;
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         MotorSettings& ms = d.motor[m];
-        ms.motorType   = (uint8_t)MotorType::ROBOCLAW;
-        ms.encoderType = (uint8_t)EncoderType::QUADRATURE;
+        ms.motorType   = (uint8_t)(v1 ? MotorType::BTS7960 : MotorType::ROBOCLAW);
+        ms.encoderType = (uint8_t)(v1 ? EncoderType::AS5600 : EncoderType::QUADRATURE);
         ms.endstopType = (uint8_t)EndstopType::NONE;
         ms.homeOnStart = 0;
         ms.homeDir     = (uint8_t)HomeDir::CW;
@@ -276,7 +278,7 @@ void Settings::defaults() {
         ms.homeOffsetDeg        = 5.0f;   // clear of the switch; becomes 0 deg
 
         // 500-line quadrature x4 edges; MUST be set for the actual encoder.
-        ms.countsPerRev = 2000;
+        ms.countsPerRev = v1 ? 4096 : 2000;   // AS5600: 12-bit, one turn
         ms.gearRatio    = 1.0f;
 
         // Starting PID values - tune per motor before closed-loop running.

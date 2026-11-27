@@ -51,6 +51,7 @@ static uint8_t         g_backend[Board::NUM_MOTORS] = {BACKEND_NONE, BACKEND_NON
 static Endstop         g_endstop[Board::NUM_MOTORS];
 static ServoChannel    g_servo[Board::NUM_SERVOS];
 static uint8_t         g_effIntensity = 100;   // what the program last played at
+bool                   g_boardRefused[Board::NUM_MOTORS] = {false, false};  // roboclaw on a board without one
 static bool            g_offlinePlaying = false; // playing the master-silent show
 static uint32_t        g_offlineSinceMs = 0;     // ...since this tick
 
@@ -64,6 +65,10 @@ static uint32_t g_loopOverruns = 0;
 //  Core 0 — console / UI / comms
 // =============================================================================
 void setup() {
+    // Identify the carrier board before anything drives its pins: the probe
+    // reads GPIO28, which on the Quad RC V2 is the Roboclaw E-stop line.
+    Board::probe();
+
     // Safe state FIRST: E-stop line at halt level, RS485 receive-only.
     EstopOutput::begin();
     pinMode(Board::RS485_DE, OUTPUT);
@@ -74,6 +79,7 @@ void setup() {
     JogBus::begin();
     AnimBus::begin();
     Settings::begin();
+    Board::resolve(Settings::d.boardModel);   // fixed for this boot
     Serial.begin(115200);
     Console::begin(kFirmwareName, kFirmwareVersion);
     RemoteUpdate::begin(kFirmwareName);
@@ -105,8 +111,16 @@ void setup1() {
 
     // Construct the board personality from NVM (plan D1/D2).
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-        g_endstop[m].begin(Board::ENDSTOP[m]);
-        switch ((MotorType)Settings::d.motor[m].motorType) {
+        g_endstop[m].begin(Board::endstopPin(m));
+        MotorType type = (MotorType)Settings::d.motor[m].motorType;
+        if (type == MotorType::ROBOCLAW && !Board::hasRoboclaw()) {
+            // A Roboclaw channel on a board with no Roboclaw (e.g. a config
+            // restored onto a Quad V1 board): leave it unfitted. Its UART pins
+            // are endstop inputs there and must never be driven.
+            g_boardRefused[m] = true;
+            type = MotorType::NONE;
+        }
+        switch (type) {
         case MotorType::ROBOCLAW:
             g_motor[m]   = (m == 0) ? (MotorChannel*)&g_rcChannel0
                                     : (MotorChannel*)&g_rcChannel1;

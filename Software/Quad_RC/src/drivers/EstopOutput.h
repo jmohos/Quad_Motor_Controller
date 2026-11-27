@@ -14,7 +14,9 @@ public:
     static void haltMotion();
     static void permitMotion();
     static bool halted() { return _halted; }
+    static bool fitted() { return _begun; }   // false on a board with no Roboclaw
 
 private:
     static volatile bool _halted;
+    static bool _begun;
 };

@@ -561,10 +561,16 @@ public:
         char ver[40];
         RoboclawChannel::getVersion(ver, sizeof(ver));
         for (char* p = ver; *p; p++) if (*p == '\n' || *p == '\r') { *p = '\0'; break; }
-        Tft::field(7, X0, rowY(10), 1,
-                   s.rcBusOnline ? Theme::RUN : Theme::CAUTION, 21,
-                   "roboclaw  %9s", s.rcBusOnline ? "online" : "offline");
-        Tft::field(8, X0, rowY(11), 1, Theme::LABEL, 21, "%s", ver[0] ? ver : "-");
+        if (Board::hasRoboclaw()) {
+            Tft::field(7, X0, rowY(10), 1,
+                       s.rcBusOnline ? Theme::RUN : Theme::CAUTION, 21,
+                       "roboclaw  %9s", s.rcBusOnline ? "online" : "offline");
+            Tft::field(8, X0, rowY(11), 1, Theme::LABEL, 21, "%s", ver[0] ? ver : "-");
+        } else {
+            Tft::field(7, X0, rowY(10), 1, Theme::DATA, 21, "board  %12s",
+                       Board::modelName(Board::model()));
+            Tft::field(8, X0, rowY(11), 1, Theme::LABEL, 21, "no roboclaw on board");
+        }
         Tft::field(9, X0, rowY(12), 1, Theme::LABEL, 21, "loop max %7luus",
                    (unsigned long)s.loopMaxUs);
     }

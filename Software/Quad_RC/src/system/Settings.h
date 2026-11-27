@@ -125,7 +125,12 @@ struct SettingsData {
     // off). It cancels a gearmotor's breakaway friction so slow moves glide
     // instead of stick-slipping. BTS7960 + encoder only.
     uint8_t  frictionPct[Board::NUM_MOTORS];
-    uint8_t  reserved[14 - 6 * Board::NUM_MOTORS];  // room for future flags without a migration
+
+    // Board model (Board::BoardModel; carved from reserved: older blobs read
+    // 0 = AUTO, i.e. use the boot probe). Forces the model only when the
+    // probe cannot be trusted; applies at boot, like the motor types.
+    uint8_t  boardModel;
+    uint8_t  reserved[13 - 6 * Board::NUM_MOTORS];  // room for future flags without a migration
     uint32_t crc;                  // CRC32 of everything above, keep last
 };
 
