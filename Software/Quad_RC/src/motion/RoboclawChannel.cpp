@@ -207,6 +207,7 @@ void RoboclawChannel::provision() {
 
 void RoboclawChannel::beginBus() {
     if (!(motorIsRoboclaw(0) || motorIsRoboclaw(1))) return;   // BTS-only board
+    if (!Board::hasRoboclaw()) return;   // no Roboclaw on this board: GPIO8/9 are endstops
 
     _rc.begin(Serial2, Board::ROBOCLAW_TX, Board::ROBOCLAW_RX,
               Board::ROBOCLAW_BAUD, Settings::d.rcAddr);

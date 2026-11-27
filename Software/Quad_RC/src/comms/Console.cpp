@@ -39,6 +39,7 @@ const char* kIdleNames[]        = {"coast", "hold"};
 const char* kEndstopHitNames[]  = {"rehome", "fault", "warn", "rest"};
 const char* kServoTypeNames[]   = {"servo", "none"};
 const char* kBoolNames[]        = {"off", "on"};
+const char* kBoardNames[]       = {"auto", "rcv2", "v1"};   // Board::BoardModel
 
 // Settings whose units or applicability depend on the driver backend carry a
 // note for each. Only the one matching this channel's actual type is shown,
@@ -186,6 +187,29 @@ static void noteStationId(const char* key) {
     }
 }
 
+// Hardware this board does not have. A Quad V1 board has no Roboclaw and no
+// quadrature inputs - its GPIO8/9 are motor 1's endstops - so those choices
+// are refused outright rather than accepted and silently dropped at boot.
+static bool refuseForBoard(const char* key, const char* val) {
+    if (Board::hasRoboclaw()) return false;
+    size_t n = strlen(key);
+    bool type = n > 5 && key[0] == 'm' && strcasecmp(key + n - 5, ".type") == 0;
+    bool enc  = n > 8 && strcasecmp(key + n - 8, ".encoder") == 0;
+    if ((type && strcasecmp(val, "roboclaw") == 0) || (enc && strcasecmp(val, "quad") == 0)) {
+        out().printf("refused: this is a %s board - no Roboclaw or quadrature inputs. "
+                     "Use bts7960 + as5600 (or none).\r\n", Board::modelName(Board::model()));
+        return true;
+    }
+    return false;
+}
+
+// The model is fixed at boot, like the motor types - say when a change applies.
+static void noteBoard(const char* key) {
+    if (strcmp(key, "board") != 0) return;
+    out().printf("  note: running as %s until reboot (probe found %s) - 'cfg save' then 'reboot'\r\n",
+                 Board::modelName(Board::model()), Board::modelName(Board::detected()));
+}
+
 static void warnHomingConsistency(const char* key) {
     if (!strstr(key, "home")) return;
     uint8_t m = (key[1] == '2') ? 1 : 0;
@@ -222,6 +246,8 @@ static void printFaultNames(uint32_t mask) {
 
 // ---------------------------------------------------------------------------
 
+static void cmdBoard();   // defined with cmdStatus
+
 void Console::buildFieldTable() {
     g_nFields = 0;
     addField("", "station", Field::U8, &Settings::d.stationId);
@@ -230,6 +256,7 @@ void Console::buildFieldTable() {
              "   # BTS: unused - no roboclaw configured");
     addField("", "autorun", Field::EN, &Settings::d.autoRun, kBoolNames, 2);
     addField("", "endstophit", Field::EN, &Settings::d.endstopHitPolicy, kEndstopHitNames, 4);
+    addField("", "board",   Field::EN, &Settings::d.boardModel, kBoardNames, 3);
 
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         char pre[4];
@@ -469,6 +496,7 @@ void Console::handleLine(char* line) {
 
     if      (strcasecmp(argv[0], "help")   == 0) cmdHelp();
     else if (strcasecmp(argv[0], "ver")    == 0) out().printf("%s v%s\r\n", g_fwName, g_fwVer);
+    else if (strcasecmp(argv[0], "board")  == 0) cmdBoard();
     else if (strcasecmp(argv[0], "status") == 0) cmdStatus();
     else if (strcasecmp(argv[0], "faults") == 0) cmdFaults();
     else if (strcasecmp(argv[0], "fault")  == 0) cmdFault(argc, argv);
@@ -543,9 +571,46 @@ void Console::cmdHelp() {
     out().println("sim link on|off           force master link online (bench)");
     out().println("sim anim run|stop|off [pct]  inject/release a show command (bench)");
     out().println("estop                     show E-stop line (state machine owns it)");
+    out().println("board                     which carrier board this is (probe, pins)");
     out().println("ver | reboot | hang (watchdog test)");
     out().println("(text after '#' is ignored, so guide config blocks paste as-is)");
     out().println("(cfg show notes the units of backend-specific settings, RC vs BTS)");
+}
+
+extern bool g_boardRefused[Board::NUM_MOTORS];
+
+// "board     : Quad V1 (probe Quad V1, cfg auto)" - plus any channel the board
+// could not honour.
+static void printBoardLine() {
+    out().printf("board     : %s (probe %s, cfg %s)\r\n",
+                 Board::modelName(Board::model()), Board::modelName(Board::detected()),
+                 kBoardNames[Settings::d.boardModel < 3 ? Settings::d.boardModel : 0]);
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        if (g_boardRefused[m]) {
+            out().printf("  *** m%u is set to roboclaw, which this board lacks - running unfitted;"
+                         " set m%u.type bts7960 ***\r\n", m + 1, m + 1);
+        }
+    }
+}
+
+// 'board': identification detail for bench checks.
+static void cmdBoard() {
+    printBoardLine();
+    uint8_t b = Board::probeBits();
+    out().printf("probe     : GPIO%u reads %s with pull-up, %s with pull-down -> %s\r\n",
+                 Board::BOARD_ID_PIN, (b & 1) ? "HIGH" : "LOW", (b & 2) ? "HIGH" : "LOW",
+                 (b == 1) ? "floating (no Roboclaw E-stop net) = Quad V1"
+                          : (b == 0) ? "held low (Roboclaw E-stop pull-down) = Quad RC V2"
+                                     : "driven high - unexpected, treated as Quad RC V2");
+    out().print("endstops  :");
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        out().printf(" m%u GPIO%u", m + 1, Board::endstopPin(m));
+        if (Board::endstopFarPin(m) != Board::PIN_NONE)
+            out().printf(" (far end GPIO%u)", Board::endstopFarPin(m));
+    }
+    out().println();
+    out().printf("roboclaw  : %s\r\n", Board::hasRoboclaw() ? "supported (UART1 GPIO8/9, E-stop GPIO28)"
+                                                            : "not on this board");
 }
 
 void Console::cmdStatus() {
@@ -554,6 +619,7 @@ void Console::cmdStatus() {
     out().printf("%s v%s | up %lum%02lus\r\n", g_fwName, g_fwVer,
                   (unsigned long)(up / 60), (unsigned long)(up % 60));
     out().printf("state     : %s\r\n", sysStateName(s.state));
+    printBoardLine();
     out().printf("station   : %u", Settings::activeStationId());
     if (Settings::stationIdPending()) {
         out().printf("  (set to %u - takes effect after save + reboot)", Settings::d.stationId);
@@ -581,7 +647,8 @@ void Console::cmdStatus() {
     } else if (RemoteUpdate::staged()) {
         out().println("update    : new program staged, waiting for commit - every motor coasts");
     }
-    out().printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
+    if (EstopOutput::fitted()) out().printf("estop out : %s\r\n", s.estopHalted ? "HALT" : "PERMIT");
+    else                       out().println("estop out : none on this board (no Roboclaw)");
     static const char* kHomePhases[] = {"idle", "release", "seek", "settle", "offset", "done", "FAILED"};
     for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
         out().printf("endstop m%u: %-7s | home: ", m + 1,
@@ -715,6 +782,7 @@ void Console::cmdCfg(int argc, char** argv) {
         if (argc < 4) { out().println("usage: cfg set <key> <value>"); return; }
         for (uint8_t i = 0; i < g_nFields; i++) {
             if (strcasecmp(g_fields[i].key, argv[2]) != 0) continue;
+            if (refuseForBoard(g_fields[i].key, argv[3])) return;
             if (!setFieldValue(g_fields[i], argv[3])) {
                 out().print("bad value; expected one of:");
                 for (uint8_t n = 0; n < g_fields[i].nNames; n++) out().printf(" %s", g_fields[i].names[n]);
@@ -732,6 +800,7 @@ void Console::cmdCfg(int argc, char** argv) {
             warnHomingConsistency(g_fields[i].key);
             warnEncInvert(g_fields[i].key);
             noteStationId(g_fields[i].key);
+            noteBoard(g_fields[i].key);
             return;
         }
         out().printf("unknown key '%s' - 'cfg show' lists keys\r\n", argv[2]);

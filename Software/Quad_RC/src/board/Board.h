@@ -1,9 +1,9 @@
 #pragma once
 // =============================================================================
-//  Board.h — Quad Motor Controller RC board definition
+//  Board.h — Quad Motor Controller board definitions (Quad RC V2 + Quad V1)
 //
 //  THE single authority for pins, buses, and rates. No other file may name a
-//  GPIO number. Source: Hardware/Kicad/Quad_RC schematic ("Roboclaw Edition").
+//  GPIO number. Sources: Hardware/Kicad/Quad_RC (Quad RC V2) and the Quad V1 schematic.
 //
 //  Both board personalities (Roboclaw / BTS7960) are wired to the same PCB;
 //  which pins are actually driven is decided at runtime from NVM settings.
@@ -49,9 +49,46 @@ constexpr bool    ESTOP_HALT_LEVEL = LOW;
 
 // --- Endstop inputs ----------------------------------------------------------
 //     Normally-open switches to GND, pulled up on the board; LOW = triggered.
-//     The same switch also feeds the Roboclaw hardware limit inputs
-//     (S4 = motor 1, S5 = motor 2; S3 carries the E-stop line).
-constexpr uint8_t ENDSTOP[NUM_MOTORS] = {10, 11};
+//     The pins differ by board model - use endstopPin(m), never these tables
+//     directly.
+//
+//     Quad RC V2: one switch per motor. The same switch also feeds the Roboclaw
+//     hardware limit inputs (S4 = motor 1, S5 = motor 2; S3 carries the
+//     E-stop line).
+//     Quad V1: two switches per motor, A (home end) and B (far end), 10k
+//     pull-ups; GPIO8/9 are motor 1's, so the Roboclaw UART must never start.
+constexpr uint8_t ENDSTOP_RCV2[NUM_MOTORS] = {10, 11};
+constexpr uint8_t ENDSTOP_V1_A[NUM_MOTORS] = {8, 10};
+constexpr uint8_t ENDSTOP_V1_B[NUM_MOTORS] = {9, 11};
+constexpr uint8_t PIN_NONE = 0xFF;
+
+// --- Board model ---------------------------------------------------------------
+//     One firmware image runs on both carrier boards (same Pico, mostly the
+//     same pins - see docs/board_revisions.md):
+//       QUAD_RC_V2 - Quad RC V2: BTS7960 and Roboclaw stacks both fitted
+//       QUAD_V1    - the original Quad V1 board (2026_Quad_Motor_Controller
+//                    project): BTS7960 + AS5600 only, no Roboclaw,
+//                    isolated opto RS485, 4 endstop inputs
+//     Identified at boot by BOARD_ID_PIN (GPIO28): on the Quad RC V2 it is the
+//     Roboclaw E-stop line with ~3.2k to GND; on the Quad V1 it is not
+//     connected, so it follows the Pico's own pull-up. The 'board' setting
+//     can force a model; AUTO (the default) uses the probe.
+enum class BoardModel : uint8_t { AUTO = 0, QUAD_RC_V2 = 1, QUAD_V1 = 2 };   // NVM: append only
+constexpr uint8_t BOARD_ID_PIN = 28;
+
+void       probe();                        // first thing in setup(), before ESTOP_OUT is driven
+void       resolve(uint8_t configured);    // once, after Settings load; fixed until reboot
+BoardModel detected();                     // what the probe found
+BoardModel model();                        // what this boot runs as
+uint8_t    probeBits();                    // bit0 = read with pull-up, bit1 = with pull-down
+const char* modelName(BoardModel m);
+inline bool hasRoboclaw() { return model() == BoardModel::QUAD_RC_V2; }
+inline uint8_t endstopPin(uint8_t m) {
+    return model() == BoardModel::QUAD_V1 ? ENDSTOP_V1_A[m] : ENDSTOP_RCV2[m];
+}
+inline uint8_t endstopFarPin(uint8_t m) {          // far-end (B) switch, Quad V1 only
+    return model() == BoardModel::QUAD_V1 ? ENDSTOP_V1_B[m] : PIN_NONE;
+}
 
 // --- Local UI: rotary encoder + pushbutton -----------------------------------
 constexpr uint8_t KNOB_A   = 12;
