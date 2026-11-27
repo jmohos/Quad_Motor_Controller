@@ -30,6 +30,7 @@ Re-capture after any bench tuning session, and commit the file.
 | Station | Name      | File                                         | Status |
 |---------|-----------|----------------------------------------------|--------|
 | 3       | Generator | [station_3_generator.cfg](station_3_generator.cfg) | captured from the generator board 2026-10-30 |
+| 3       | Generator (Quad V1) | [station_3_generator_quad_v1.cfg](station_3_generator_quad_v1.cfg) | captured 2026-11-26 from a Quad V1 board (BTS7960 + AS5600 gearmotor, unloaded baseline: velkp 1.0 / velki 5.0, poskp 3 / poskd 0.3, friction 10, maxvel 150) |
 | 4       | Crane     | [station_4_crane.cfg](station_4_crane.cfg) | captured 2026-10-22 (BTS7960 + AS5600 winch, homes onto the magnet) |
 | 5       | Plant     | [station_5_plant.cfg](station_5_plant.cfg) | captured 2026-11-21 (BTS7960 + AS5600 grow-light carriage on a garage door track, travel 0-4000; S3 plant servo) |
 | 6       | Robot     | [station_6_robot.cfg](station_6_robot.cfg) | captured 2026-10-30 (BTS7960 + AS5600 on head and arms) |
