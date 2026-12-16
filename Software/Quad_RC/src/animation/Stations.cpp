@@ -115,7 +115,7 @@ static const AnimStep kCraneSteps[] = {
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kKnifeOff, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 5000,
+        .durationMs = 3000,
         .fixedSpeed = {false, true} },
 
     // The penguin throws the knife switch on.
@@ -126,7 +126,7 @@ static const AnimStep kCraneSteps[] = {
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kKnifeOn, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 5000,
+        .durationMs = 1000,
         .fixedSpeed = {false, true} },
 
     // Magnet energised: the anvil rises to the magnet.
@@ -147,7 +147,7 @@ static const AnimStep kCraneSteps[] = {
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kKnifeOn, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 5000,
+        .durationMs = 3000,
         .fixedSpeed = {false, true} },
 
     // The penguin opens the switch; the drop follows in step 1.
@@ -158,7 +158,7 @@ static const AnimStep kCraneSteps[] = {
         .servoAct   = {ServoAct::MOVE, ServoAct::NONE},
         .servoDeg   = {kKnifeOff, 0.0f},
         .servoSpeed = {0.0f, 0.0f},
-        .durationMs = 5000,
+        .durationMs = 1000,
         .fixedSpeed = {false, true} },
 };
 
@@ -197,7 +197,7 @@ static constexpr float    kLightLeft  = 0.0f;                  // M1 deg from ho
 //   - m1.travelmax above the new value (now 4000);
 //   - m1.homedist above the full track length (now 4000), and
 //     m1.hometimeout > homedist / homespeed.
-static constexpr float    kLightRight = 3800.0f;               // M1 deg from home: right end (~53 in)
+static constexpr float    kLightRight = 3400.0f;               // M1 deg from home: right end (~53 in)
 static constexpr uint32_t kBeatMs     = 3000;                  // aligned dwell at each end
 static constexpr float    kHeadStart  = 0.25f;                 // track fraction the light leads by
 static constexpr float    kPassRight  = kLightLeft  + kHeadStart * (kLightRight - kLightLeft);
