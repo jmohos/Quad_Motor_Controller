@@ -71,6 +71,12 @@ void setup() {
 
     // Safe state FIRST: E-stop line at halt level, RS485 receive-only.
     EstopOutput::begin();
+    // Quad RC V2: lift the Roboclaw TX line out of the reset-time break (the
+    // pad pulls it low) right away rather than when core 1 opens the UART.
+    // Not on a Quad V1, where GPIO8 is an endstop input and is never driven.
+    if (Board::detected() == Board::BoardModel::QUAD_RC_V2) {
+        RoboClawDriver::holdIdle(Board::ROBOCLAW_TX);
+    }
     pinMode(Board::RS485_DE, OUTPUT);
     digitalWrite(Board::RS485_DE, LOW);
     pinMode(Board::STATUS_LED, OUTPUT);

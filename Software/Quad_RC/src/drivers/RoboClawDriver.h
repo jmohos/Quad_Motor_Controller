@@ -34,9 +34,15 @@ public:
     bool resetEncoders();
     bool setEncoder(uint8_t motorIdx, int32_t value);
 
-    // Configuration (persists in RoboClaw EEPROM)
+    // Configuration. A write leaves the Roboclaw deaf for ~130 ms and garbled for
+    // a while after (fw 4.4.9), and repeated writes have left it missing a
+    // packet a second until power-cycled - so callers read first,
+    // write only on a mismatch, and stay off the bus for a while after.
     bool setVelocityPID(uint8_t motorIdx, float kp, float ki, float kd,
                         uint32_t maxQPPS);
+    struct VelPid { uint32_t p, i, d, qpps; };      // wire fixed point (x65536)
+    static VelPid velPidRaw(float kp, float ki, float kd, uint32_t qpps);
+    bool readVelocityPID(uint8_t motorIdx, VelPid& out);
 
     // Diagnostics
     uint32_t readStatus(bool& valid);   // cmd 90: 32-bit unit status (fw 4.x)
@@ -49,6 +55,23 @@ public:
     // (stays 0) from a live but garbled link - wrong baud, noise - which
     // still accumulates bytes while transactions fail.
     uint32_t rxByteCount() const { return _rxBytes; }
+
+    // Before begin(): hold the TX pin at the UART idle level (high) so the
+    // Roboclaw does not sit in a line break while the rest of boot runs.
+    static void holdIdle(uint8_t txPin);
+
+    // The first few failed transactions since begin(), for boot diagnosis.
+    enum : uint8_t { FAIL_NONE = 0, FAIL_NO_REPLY, FAIL_SHORT, FAIL_CRC, FAIL_NAK };
+    struct FailRecord {
+        uint32_t ms;      // since begin()
+        uint8_t  cmd;     // Roboclaw command number
+        uint8_t  kind;    // FAIL_*
+        uint8_t  rx;      // reply bytes received before it failed
+        uint8_t  extra;   // FAIL_NAK: the byte received; else stale bytes drained first
+    };
+    static constexpr uint8_t FAIL_LOG_LEN = 8;
+    uint8_t failLog(const FailRecord*& recs) const;   // returns how many
+    static const char* failKindName(uint8_t kind);
 
     // Unit status bits (cmd 90) - transcribed from the user manual p.76
     // table, NOT the generic layout. Semantics from the same page: warning
@@ -89,6 +112,17 @@ private:
     uint16_t _crc = 0;
     uint32_t _txDeadlineUs = 0;   // reply deadline for the current transaction
     uint32_t _rxBytes = 0;        // total bytes received since boot
+    uint32_t _beginMs = 0;
+
+    // current transaction, for the failure log
+    uint8_t  _txBytes = 0;
+    uint8_t  _txCmd = 0;
+    uint8_t  _txRx = 0;
+    uint8_t  _failKind = FAIL_NONE;
+    uint8_t  _failExtra = 0;
+    FailRecord _failLog[FAIL_LOG_LEN] = {};
+    uint8_t  _failLogN = 0;
+    void _fail();
 
     void _crcReset() { _crc = 0; }
     void _crcUpdate(uint8_t b);
@@ -111,6 +145,8 @@ private:
     static constexpr uint8_t CMD_GET_BATT     = 24;
     static constexpr uint8_t CMD_SET_VEL_PID1 = 28;
     static constexpr uint8_t CMD_SET_VEL_PID2 = 29;
+    static constexpr uint8_t CMD_GET_VEL_PID1 = 55;
+    static constexpr uint8_t CMD_GET_VEL_PID2 = 56;
     static constexpr uint8_t CMD_M1_DUTY      = 32;
     static constexpr uint8_t CMD_M2_DUTY      = 33;
     static constexpr uint8_t CMD_M1_SPEED     = 35;
