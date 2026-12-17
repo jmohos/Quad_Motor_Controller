@@ -559,14 +559,14 @@ static const AnimStep kSignFlipperSteps[] = {
 //
 //  This vehicle is not on the main float's bus: it ignores the master and
 //  runs from its own knob on a single screen (LocalSpeed). Click = run /
-//  stop, turn = speed, 1-10 RPM in 0.5 RPM detents, 5 RPM at power-up.
+//  stop, turn = speed, 1-10 RPM in 0.5 RPM detents, 3 RPM at power-up.
 //  Starts and stops ramp gently at m1.accel (set low), and m1.idle hold
 //  makes a stop a ramp down rather than a coast.
 //
 //  TUNE: kVolcanoSpeed (range / default / knob step); m1.accel (ramp).
 // =============================================================================
 static constexpr LocalSpeed kVolcanoSpeed = {
-    .minRpm = 1.0f, .maxRpm = 10.0f, .defaultRpm = 5.0f, .stepRpm = 0.5f };
+    .minRpm = 1.0f, .maxRpm = 10.0f, .defaultRpm = 3.0f, .stepRpm = 0.5f };
 
 static const AnimStep kVolcanoSteps[] = {
     {   .label      = "flying",
