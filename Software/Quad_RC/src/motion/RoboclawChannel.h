@@ -72,6 +72,17 @@ public:
     static uint32_t errCount();
     static uint32_t rxBytes();
     static void getVersion(char* buf, uint8_t len);
+    static uint8_t failLog(const RoboClawDriver::FailRecord*& recs) { return _rc.failLog(recs); }
+
+    // Core 0, just before a software reboot: stop issuing Roboclaw packets
+    // and wait (briefly) until core 1 is between transactions, so the reset
+    // never lands mid-packet and leaves the Roboclaw holding half a command.
+    static void quiesceForReboot();
+
+    // Boot PID check per motor, for 'mot'.
+    enum : uint8_t { PID_UNCHECKED = 0, PID_MATCHED, PID_WRITTEN, PID_WONT_STICK };
+    static const char* pidStateName(uint8_t m);
+    static uint8_t pidWrites(uint8_t m) { return _pidWrites[m]; }
 
 private:
     float countsPerDeg() const;
@@ -95,8 +106,17 @@ private:
     static RoboClawDriver   _rc;
     static RoboclawChannel* _ch[Board::NUM_MOTORS];
     static bool     _busBegun;
+    static volatile bool _quietReq;  // core 0: no more packets, please
+    static volatile bool _quietAck;  // core 1: done, and the bus is idle
     static bool     _everOnline;     // answered at least once since boot
-    static bool     _provisioned;    // version read + PIDs pushed
+    static bool     _provisioned;    // version read + PIDs verified
+    enum : uint8_t { PROV_VERSION = 0, PROV_PID, PROV_DONE };
+    static uint8_t  _provStep;
+    static uint8_t  _provMotor;      // PROV_PID: motor being checked
+    static uint8_t  _pidWrites[Board::NUM_MOTORS];
+    static uint8_t  _pidState[Board::NUM_MOTORS];
+    static bool     _hold;           // bus quiet after a PID write...
+    static uint32_t _holdUntilMs;    // ...until then
     static bool     _graceRaised;    // comm fault raised after boot grace
     static uint32_t _busStartMs;
     static uint8_t  _consecFails;
@@ -111,5 +131,5 @@ private:
     static void txResult(bool ok);
     static void handleStatus(uint32_t status);
     static bool motorIsRoboclaw(uint8_t m);
-    static void provision();         // read version, push stored PIDs
+    static void provisionStep();     // one provisioning transaction
 };

@@ -7,6 +7,14 @@
 RoboClawDriver   RoboclawChannel::_rc;
 RoboclawChannel* RoboclawChannel::_ch[Board::NUM_MOTORS] = {nullptr, nullptr};
 bool     RoboclawChannel::_busBegun = false;
+uint8_t  RoboclawChannel::_provStep = RoboclawChannel::PROV_VERSION;
+uint8_t  RoboclawChannel::_provMotor = 0;
+uint8_t  RoboclawChannel::_pidWrites[Board::NUM_MOTORS] = {0, 0};
+uint8_t  RoboclawChannel::_pidState[Board::NUM_MOTORS] = {0, 0};
+bool     RoboclawChannel::_hold = false;
+uint32_t RoboclawChannel::_holdUntilMs = 0;
+volatile bool RoboclawChannel::_quietReq = false;
+volatile bool RoboclawChannel::_quietAck = false;
 bool     RoboclawChannel::_everOnline = false;
 bool     RoboclawChannel::_provisioned = false;
 bool     RoboclawChannel::_graceRaised = false;
@@ -27,6 +35,11 @@ char     RoboclawChannel::_version[48] = "";
 static constexpr uint8_t  kCommFailThreshold = 50;
 static constexpr uint32_t kBackoffProbeTicks = 100;   // 0.5 s at 200 Hz
 static constexpr uint32_t kBootGraceMs       = 3000;  // Roboclaw power-up window
+// Bus silence after a velocity-PID write. Measured on fw 4.4.9: deaf for
+// ~130 ms, then a second burst of bad replies ~350-470 ms after the write.
+// Writes only happen after someone changes a velocity gain, so be generous.
+static constexpr uint32_t kPidWriteHoldMs    = 1000;
+static constexpr uint8_t  kPidMaxWrites      = 3;     // per motor per boot
 // Within this much of a position target the loop is settling, not driving.
 static constexpr float    kSettleBandDeg     = 5.0f;
 
@@ -191,18 +204,68 @@ void RoboclawChannel::update(float dt) {
 // ---------------------------------------------------------------------------
 // Shared bus
 // ---------------------------------------------------------------------------
-void RoboclawChannel::provision() {
-    // One-time bus provisioning, deferred until the Roboclaw answers: read
-    // the firmware version and push the stored velocity PIDs. Skipping the
-    // PID push (the old behavior when the Roboclaw powered up late) left
-    // the motor running whatever tune the Roboclaw happened to hold.
-    if (!_rc.readVersion(_version, sizeof(_version))) return;
-    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
-        if (!motorIsRoboclaw(m)) continue;
-        const MotorSettings& ms = Settings::d.motor[m];
-        _rc.setVelocityPID(m, ms.velKp, ms.velKi, ms.velKd, ms.velMaxQpps);
+// Bus provisioning, one transaction per control tick: read the firmware
+// version, then make sure each Roboclaw motor holds the stored velocity PID.
+// Skipping the PID push (the old behavior when the Roboclaw powered up late)
+// left the motor running whatever tune the Roboclaw happened to hold.
+//
+// Gently: a PID write leaves the Roboclaw deaf for ~130 ms and garbled for a
+// while after. The old boot wrote both PIDs back to back on every boot, so
+// the second write and the next ~20 packets went unanswered (M2's PID was
+// never actually pushed), and repeated writes have left the Roboclaw missing
+// a packet a second until power-cycled. So the stored values are READ first
+// and written only on a mismatch (normally never), the bus stays quiet for
+// kPidWriteHoldMs after a write, and the write is then verified by reading
+// it back. A value that will not stick is given up on after kPidMaxWrites
+// rather than rewritten on every tick.
+void RoboclawChannel::provisionStep() {
+    if (_provStep == PROV_VERSION) {
+        bool ok = _rc.readVersion(_version, sizeof(_version));
+        txResult(ok);
+        if (ok) { _provStep = PROV_PID; _provMotor = 0; }
+        return;
     }
-    _provisioned = true;
+
+    while (_provMotor < Board::NUM_MOTORS && !motorIsRoboclaw(_provMotor)) _provMotor++;
+    if (_provMotor >= Board::NUM_MOTORS) {
+        _provStep = PROV_DONE;
+        _provisioned = true;
+        return;
+    }
+
+    const uint8_t m = _provMotor;
+    const MotorSettings& ms = Settings::d.motor[m];
+    const RoboClawDriver::VelPid want =
+        RoboClawDriver::velPidRaw(ms.velKp, ms.velKi, ms.velKd, ms.velMaxQpps);
+    RoboClawDriver::VelPid have;
+    bool ok = _rc.readVelocityPID(m, have);
+    txResult(ok);
+    if (!ok) return;                 // ask again next tick
+
+    if (have.p == want.p && have.i == want.i && have.d == want.d && have.qpps == want.qpps) {
+        if (_pidState[m] != PID_WRITTEN) _pidState[m] = PID_MATCHED;
+        _provMotor++;
+        return;
+    }
+    if (_pidWrites[m] >= kPidMaxWrites) {
+        _pidState[m] = PID_WONT_STICK;   // run on what it holds; 'mot' says so
+        _provMotor++;
+        return;
+    }
+    _pidWrites[m]++;
+    _pidState[m] = PID_WRITTEN;          // provisional until the read-back matches
+    txResult(_rc.setVelocityPID(m, ms.velKp, ms.velKi, ms.velKd, ms.velMaxQpps));
+    _holdUntilMs = millis() + kPidWriteHoldMs;
+    _hold = true;
+}
+
+const char* RoboclawChannel::pidStateName(uint8_t m) {
+    switch (_pidState[m]) {
+        case PID_MATCHED:    return "already set";
+        case PID_WRITTEN:    return "written + verified";
+        case PID_WONT_STICK: return "WRITE DID NOT STICK";
+        default:             return "not checked yet";
+    }
 }
 
 void RoboclawChannel::beginBus() {
@@ -214,9 +277,11 @@ void RoboclawChannel::beginBus() {
     _busBegun = true;
     _busStartMs = millis();
 
-    provision();
-    if (_provisioned) {
+    // One probe now; the PID check runs from serviceBus() a tick at a time.
+    if (_rc.readVersion(_version, sizeof(_version))) {
         _everOnline = true;
+        _provStep = PROV_PID;
+        _provMotor = 0;
     } else {
         // Not answering yet - probably still powering up. No fault yet: the
         // backoff prober keeps looking and the BOOT state waits on
@@ -229,7 +294,9 @@ void RoboclawChannel::beginBus() {
 
 bool RoboclawChannel::busResolved() {
     if (!_busBegun) return true;   // no Roboclaw configured
-    return _everOnline || (millis() - _busStartMs > kBootGraceMs);
+    // Answered AND holding the right PIDs - BOOT must not hand a motor to
+    // the show on the Roboclaw's leftover tune.
+    return (_everOnline && _provisioned) || (millis() - _busStartMs > kBootGraceMs);
 }
 
 void RoboclawChannel::txResult(bool ok) {
@@ -239,6 +306,13 @@ void RoboclawChannel::txResult(bool ok) {
         if (_backoff) {
             _backoff = false;
             Faults::clear(FAULT_RC_COMM);   // latched history stays until ack
+            // It may have been power-cycled while silent: re-check the PIDs
+            // (reads only, unless one has changed).
+            if (_provStep == PROV_DONE) {
+                _provStep = PROV_PID;
+                _provMotor = 0;
+                _provisioned = false;
+            }
         }
         return;
     }
@@ -283,6 +357,16 @@ void RoboclawChannel::handleStatus(uint32_t status) {
 void RoboclawChannel::serviceBus(uint32_t tick) {
     if (!_busBegun) return;
 
+    // A reboot is coming: this call is between transactions (the last one
+    // returned before it), so say so and send nothing more.
+    if (_quietReq) { _quietAck = true; return; }
+
+    // Just wrote a PID: the Roboclaw is busy and would not hear us.
+    if (_hold) {
+        if ((int32_t)(millis() - _holdUntilMs) < 0) return;
+        _hold = false;
+    }
+
     // Comm lost: don't burn 3 ms timeouts every tick - probe at 2 Hz until
     // the Roboclaw answers, then resume the normal rotation.
     if (_backoff) {
@@ -296,12 +380,11 @@ void RoboclawChannel::serviceBus(uint32_t tick) {
         bool valid = false;
         uint32_t st = _rc.readStatus(valid);
         txResult(valid);
-        if (valid) {
-            handleStatus(st);
-            if (!_provisioned) provision();   // late power-up: finish setup
-        }
+        if (valid) handleStatus(st);   // back: provisioning resumes next tick
         return;
     }
+
+    if (!_provisioned) { provisionStep(); return; }
 
     switch (tick % 8) {
     case 0:   // motor 0 drive
@@ -361,6 +444,17 @@ void RoboclawChannel::serviceBus(uint32_t tick) {
         }
         break;
     }
+}
+
+void RoboclawChannel::quiesceForReboot() {
+    if (!_busBegun) return;
+    _quietReq = true;
+    // Core 1 answers on its next tick (5 ms). If it is wedged, the reboot
+    // goes ahead anyway after a short wait - this only makes it gentler.
+    const uint32_t t0 = millis();
+    while (!_quietAck && millis() - t0 < 25) delay(1);
+    // Let the reply to the last packet finish arriving before the reset.
+    delay(2);
 }
 
 uint32_t RoboclawChannel::errCount() {

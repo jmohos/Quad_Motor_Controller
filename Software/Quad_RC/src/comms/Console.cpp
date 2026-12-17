@@ -531,7 +531,7 @@ void Console::handleLine(char* line) {
 #endif
     else if (strcasecmp(argv[0], "anim")   == 0) cmdAnim(argc, argv);
     else if (strcasecmp(argv[0], "preset") == 0) cmdPreset(argc, argv);
-    else if (strcasecmp(argv[0], "reboot") == 0) { out().println("rebooting..."); out().flush(); rp2040.reboot(); }
+    else if (strcasecmp(argv[0], "reboot") == 0) { out().println("rebooting..."); out().flush(); RoboclawChannel::quiesceForReboot(); rp2040.reboot(); }
     else if (strcasecmp(argv[0], "hang")   == 0) {
         // Deliberately stall this core so the watchdog can be proven to work
         // on the bench. Without a way to trigger it, an untested watchdog is
@@ -999,6 +999,49 @@ void Console::cmdZero(int argc, char** argv) {
     }
 }
 
+static const char* rcCmdName(uint8_t cmd) {
+    switch (cmd) {
+        case 16: return "read enc M1";   case 17: return "read enc M2";
+        case 18: return "read spd M1";   case 19: return "read spd M2";
+        case 20: return "reset encs";    case 21: return "read version";
+        case 22: return "set enc M1";    case 23: return "set enc M2";
+        case 24: return "read battery";
+        case 28: return "set vel PID M1"; case 29: return "set vel PID M2";
+        case 32: return "duty M1";       case 33: return "duty M2";
+        case 35: return "speed M1";      case 36: return "speed M2";
+        case 37: return "speed M1+M2";   case 90: return "read status";
+        default: return "?";
+    }
+}
+
+// The first few failed Roboclaw transactions since the bus started: where a
+// boot-time error count comes from, and whether it is still happening.
+static void printRoboclawFailLog() {
+    out().print("     vel PID:");
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        if (Settings::d.motor[m].motorType != (uint8_t)MotorType::ROBOCLAW) continue;
+        out().printf(" m%u %s", m + 1, RoboclawChannel::pidStateName(m));
+        uint8_t w = RoboclawChannel::pidWrites(m);
+        if (w) out().printf(" (%u write%s)", w, w == 1 ? "" : "s");
+        out().print(" |");
+    }
+    out().println();
+
+    const RoboClawDriver::FailRecord* r = nullptr;
+    uint8_t n = RoboclawChannel::failLog(r);
+    if (n == 0) { out().println("     first errors: none since boot"); return; }
+    out().printf("     first %u error%s since boot (ms after the bus started):\r\n",
+                 n, n == 1 ? "" : "s");
+    for (uint8_t i = 0; i < n; i++) {
+        out().printf("       +%-7lu %-15s %-11s rx %u",
+                     (unsigned long)r[i].ms, rcCmdName(r[i].cmd),
+                     RoboClawDriver::failKindName(r[i].kind), r[i].rx);
+        if (r[i].kind == RoboClawDriver::FAIL_NAK) out().printf(" (got 0x%02x)", r[i].extra);
+        else if (r[i].extra)                       out().printf(" (%u stale bytes drained)", r[i].extra);
+        out().println();
+    }
+}
+
 void Console::cmdMot() {
     static const char* kModeNames[] = {"STOP", "VEL", "POS", "DUTY", "COAST"};
     Snapshot s = SharedState::read();
@@ -1041,6 +1084,7 @@ void Console::cmdMot() {
         if (s.rcStatusValid) out().printf(" | status 0x%08lx", (unsigned long)s.rcStatusReg);
         if (s.rcBattValid)   out().printf(" | batt %u.%02u V", s.rcBattMv / 1000, (s.rcBattMv % 1000) / 10);
         out().println();
+        printRoboclawFailLog();
     }
 }
 

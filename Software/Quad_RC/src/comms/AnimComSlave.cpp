@@ -3,6 +3,7 @@
 #include "RemoteConsole.h"
 #include "RemoteUpdate.h"
 #include "../board/Board.h"
+#include "../motion/RoboclawChannel.h"
 #include "../system/Faults.h"
 #include "../system/Settings.h"
 
@@ -193,6 +194,7 @@ void AnimComSlave::dispatchFrame() {
         if (n >= 0) sendReply(_frame.msg_type | ANIMCOM_REPLY, reply, (uint8_t)n);
         if (_frame.msg_type == ANIMCOM_MSG_UPDATE_COMMIT && n == 1 && reply[0] == ANIMCOM_UPD_OK) {
             delay(20);                // let the master see the reply first
+            RoboclawChannel::quiesceForReboot();   // not mid-packet
             rp2040.reboot();          // the OTA loader installs the staged image
         }
         return;

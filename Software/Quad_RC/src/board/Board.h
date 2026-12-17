@@ -38,6 +38,9 @@ constexpr uint8_t  ROBOCLAW_DEFAULT_ADDR = 0x80;
 // Reply timeout is deliberately shorter than the 5 ms control tick so one
 // failed transaction can't cascade into loop overruns.
 constexpr uint32_t ROBOCLAW_REPLY_TIMEOUT_MS = 4;
+// Idle line held after the UART starts, before the first packet, so the
+// Roboclaw abandons anything half-received before a reboot (gentle start).
+constexpr uint32_t ROBOCLAW_START_QUIET_MS = 50;
 
 // --- Roboclaw E-stop output --------------------------------------------------
 //     LOW halts all Roboclaw motion (function must be enabled in Motion
