@@ -16,6 +16,9 @@ pio run -t upload       flash
 pio device monitor      console at 115200 - the prompt appears on connect
 ```
 
+These work over the Pico's **USB** port only. `pio device monitor` on a
+USB-RS485 adapter shows nothing useful - for RS485, see below.
+
 ## Console and programming over RS485
 
 A board can also be reached through its RS485 port, with no USB cable: the
@@ -30,10 +33,25 @@ controller. (The controller itself never carries this traffic.)
   later (Upload button, USB cable). Older firmware cannot be programmed over
   RS485 (`e28c3be` onwards has the console only; before that, neither).
 - **Use a PlatformIO terminal** in VS Code (Ctrl+Shift+P → *PlatformIO: New
-  Terminal*), in this folder. It puts `pio` and PlatformIO's Python, which
-  has pyserial, on the PATH.
-- **Find the adapter's COM port** with `python -m serial.tools.list_ports -v`.
-  An FTDI cable shows as `USB Serial Port (COMxx)`, `VID:PID=0403:6014`.
+  Terminal*), in this folder. It puts `pio` and PlatformIO's `python`, which
+  has pyserial, on the PATH, and every command below assumes it.
+
+  In a plain terminal, `python` is some other Python (or none) and
+  the scripts fail. There, replace `python` with the full path:
+  `& "$env:USERPROFILE\.platformio\penv\Scripts\python.exe"` on Windows
+  (PowerShell), `~/.platformio/penv/bin/python` on a Mac; `pio` likewise
+  with `...\Scripts\pio.exe` or `~/.platformio/penv/bin/pio`.
+- On a Mac the port is named like `/dev/cu.usbserial-XXXX` rather than
+  `COM17`.
+- **Find the adapter's COM port:**
+
+  ```
+  python -m serial.tools.list_ports -v
+  ```
+
+  A CP210x adapter shows as `Silicon Labs CP210x USB to UART Bridge (COMxx)`;
+  an FTDI cable as `USB Serial Port (COMxx)`, `VID:PID=0403:6014`. The
+  examples below use `COM17` - change it to yours.
 
 ### At the station
 
@@ -43,7 +61,7 @@ controller. (The controller itself never carries this traffic.)
    [config file](configs/README.md). If you don't know it, ask the board:
 
    ```
-   python scripts/rs485_console.py COM13 --find          prints the ID
+   python scripts/rs485_console.py COM17 --find
    ```
 
    Or pass `--station auto` to either script below to find it and carry on.
@@ -53,8 +71,8 @@ controller. (The controller itself never carries this traffic.)
 ### Console
 
 ```
-python scripts/rs485_console.py COM13 --station 5                       interactive
-python scripts/rs485_console.py COM13 --station 5 -c "status" -c "cfg show"   run, print, exit
+python scripts/rs485_console.py COM17 --station 5                              # interactive
+python scripts/rs485_console.py COM17 --station 5 -c "status" -c "cfg show"    # run, print, exit
 ```
 
 Interactive works like the USB monitor; `exit` or Ctrl+C leaves. The station
@@ -64,9 +82,9 @@ output after Enter. Every console command works.
 ### Programming
 
 ```
-pio run                                                                                          1. build
-python scripts/rs485_console.py COM13 --station 5 -c "cfg set autorun off" -c "manual off"      2. stop the show
-python scripts/rs485_flash.py COM13 --station 5                                                  3. send the last build
+pio run                                                                                       # 1. build
+python scripts/rs485_console.py COM17 --station 5 -c "cfg set autorun off" -c "manual off"   # 2. stop the show
+python scripts/rs485_flash.py COM17 --station 5                                               # 3. send the last build
 ```
 
 The load takes about 20 s, then the station reboots and the tool reports the
@@ -96,7 +114,7 @@ but step 2 as written works on every version.
 ### Changing a station's ID
 
 ```
-python scripts/rs485_console.py COM13 --station 5 -c "cfg set station 7" -c "cfg save" -c "reboot"
+python scripts/rs485_console.py COM17 --station 5 -c "cfg set station 7" -c "cfg save" -c "reboot"
 ```
 
 The new ID takes effect at the reboot, not when it is set: until then the
@@ -107,8 +125,10 @@ over USB and from the knob's Settings screen.
 ### Gotchas
 
 - PlatformIO's **Upload** button always flashes over USB, never RS485.
-- PlatformIO's **serial monitor** on the adapter's port shows raw binary
-  frames, not the console - use `rs485_console.py`.
+- **`pio device monitor`** on the adapter's port (`pio device monitor -p
+  COM17`) does not work: the station answers only addressed, checksummed
+  frames, so typed text is ignored and you see nothing, or raw binary. Use
+  `rs485_console.py`.
 - Only one program can hold a COM port: close the console script before
   running the flash script.
 - No reply at all: check the COM port, that the station is off the splitter,
