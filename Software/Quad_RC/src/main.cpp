@@ -23,6 +23,7 @@
 #include "motion/RoboclawChannel.h"
 #include "motion/ServoChannel.h"
 #include "system/AnimBus.h"
+#include "system/FaultRestart.h"
 #include "system/Faults.h"
 #include "system/JogBus.h"
 #include "system/LocalControl.h"
@@ -81,6 +82,7 @@ void setup() {
     digitalWrite(Board::RS485_DE, LOW);
     pinMode(Board::STATUS_LED, OUTPUT);
 
+    FaultRestart::begin();   // why the last boot ended, if a fault restarted it
     SharedState::begin();
     JogBus::begin();
     AnimBus::begin();
@@ -103,6 +105,7 @@ void loop() {
     AnimComSlave::poll();
     Console::poll();
     Ui::poll();
+    FaultRestart::poll();    // FAULT for 3 s -> reboot
     digitalWrite(Board::STATUS_LED, (millis() / 500) & 1);   // 1 Hz heartbeat
     delay(1);
 }

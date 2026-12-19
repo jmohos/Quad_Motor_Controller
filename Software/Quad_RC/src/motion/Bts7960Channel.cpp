@@ -20,9 +20,6 @@ static constexpr uint32_t kEncRetryMs = 100;
 // without adding meaningful lag at show speeds.
 static constexpr float kVelFilterAlpha = 0.15f;
 
-// Within this much of a position target the loop is settling, not driving.
-static constexpr float kSettleBandDeg = 5.0f;
-
 bool Bts7960Channel::hasEncoder() const {
     return Settings::d.motor[_m].encoderType == (uint8_t)EncoderType::AS5600;
 }
@@ -256,12 +253,12 @@ void Bts7960Channel::update(float dt) {
     // Endstop interlock: never drive further into a switch that is made.
     if (_blockSign != 0.0f && _rampVel * _blockSign > 0.0f) _rampVel = 0.0f;
 
-    // Runaway / lost-feedback supervision (see RoboclawChannel for why, and
-    // for why a settling position move is exempt).
-    bool settling = (_mode == ChannelMode::POSITION) &&
-                    (fabsf(_target - _posDeg) <= kSettleBandDeg);
-    if (closedLoop && !settling) {
-        if (_follow.update(_rampVel, _velDps, dt, ms.maxVelDps)) {
+    // Runaway / lost-feedback supervision (see RoboclawChannel for why).
+    // A position move passes its error so a settling or overshooting axis
+    // gets the monitor's position-move grading (FollowMonitor.h).
+    float posErr = (_mode == ChannelMode::POSITION) ? fabsf(_target - _posDeg) : -1.0f;
+    if (closedLoop) {
+        if (_follow.update(_rampVel, _velDps, dt, ms.maxVelDps, posErr)) {
             Faults::raise(FAULT_POS_RUNAWAY);
         }
     } else {

@@ -87,7 +87,7 @@ static const AnimStep kGeneratorSteps[] = {
 //  the drop at the end of each cycle.
 // =============================================================================
 static constexpr float kAnvilUpDeg   = 0.0f;              // on the magnet (home)
-static constexpr float kAnvilDownDeg = 3.0f * 360.0f;     // on the ground
+static constexpr float kAnvilDownDeg = 4.4f * 360.0f;     // on the ground
 
 static constexpr float kKnifeServoScale = 180.0f / 270.0f;      // real deg -> servo units
 static constexpr float kKnifeOff = 30.0f  * kKnifeServoScale;   // 30 deg real
