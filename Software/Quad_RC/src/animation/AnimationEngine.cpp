@@ -369,7 +369,11 @@ StepEnd AnimationEngine::stepComplete(const AnimStep& s, uint32_t nowMs,
 
 void AnimationEngine::advance(uint32_t nowMs, StepEnd why) {
     uint8_t from = _step;
-    _step = (uint8_t)((_step + 1) % (_prog->stepCount ? _prog->stepCount : 1));
+    // Past the last step, wrap to loopStep: steps before it run only once
+    // per show start.
+    _step++;
+    if (_step >= _prog->stepCount)
+        _step = (_prog->loopStep < _prog->stepCount) ? _prog->loopStep : 0;
     logEvent(nowMs, why, from, _step);
     _stepStartMs = nowMs;
     _stepEntered = false;

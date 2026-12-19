@@ -145,6 +145,12 @@ struct StationProgram {
     // a single dedicated screen (see LocalSpeed). Boots running when autorun
     // is on, stopped when off. nullptr = a normal show station.
     const LocalSpeed*  local;
+
+    // Optional: the step the program loops back to after its last step.
+    // Steps before it run once each time the show starts (power-up, show
+    // restart, recovery from a fault) - e.g. homing an actuator that has no
+    // encoder. 0 = loop the whole program.
+    uint8_t            loopStep;
 };
 
 // Returns nullptr when this station ID has no program defined.

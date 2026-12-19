@@ -425,18 +425,31 @@ static const OfflineBeat kCheerMeterOffline[] = {
 //  the crowd drives it - and capped by m1.maxvel. The actuator always runs
 //  at full duty, whatever the intensity.
 //
-//  The program opens with the 10 s rest, so at power-up the actuator gets a
-//  full retract before anything moves - that is the tilter's "home".
+//  The tilter is powered ONLY while it moves: full duty for the timed lift
+//  and lower, 0 % (no power) in every other step. Its own end-of-travel
+//  cutoff can't be trusted - against resistance at the end of the stroke it
+//  keeps drawing current - so nothing drives it while it should be still.
+//
+//  The program opens with "tilt homing", a full retract with the coil
+//  homing, which runs once each time the show starts (power-up, show
+//  restart, recovery from a fault) - that is the tilter's "home". The show
+//  then loops from "coil rising" on and never repeats it: the retract in
+//  "lion lowering" already brings the lion home each cycle.
 //
 //  TUNE on the figure: the coil height (output-shaft degrees from home) and
-//  the actuator's full-stroke time, with margin.
+//  the actuator's full-stroke time, with margin. The shorter that margin, the
+//  less time the actuator pushes against its end stop.
 // =============================================================================
-static constexpr float    kCoilTopDeg  = 2800.0f;             // coil raised
+static constexpr float    kCoilTopDeg  = 3200.0f;             // coil raised, ~44.6 in
+                                                              // (2800 deg measured 39 in);
+                                                              // = m1.travelmax on the unit
 static constexpr float    kCoilCueDeg  = kCoilTopDeg * 0.8f;  // lowering cue
 static constexpr float    kCoilDps     = 180.0f;              // deg/s @100 %, up and down
 static constexpr float    kTiltUp      = 100.0f;              // % duty, extend
 static constexpr float    kTiltDown    = -100.0f;             // % duty, retract
-static constexpr uint32_t kTiltTravelMs = 10000;              // full stroke + margin
+static constexpr float    kTiltOff     = 0.0f;                // % duty, no power
+static constexpr uint32_t kTiltTravelMs = 4000;               // full stroke (3 s fell short);
+                                                              // longer overheats the actuator
 
 // Servo angle maps 0..180 deg onto 1000..2000 us (us = 1000 + deg * 1000/180),
 // and is written in whole degrees, so pick angles that land on the pulse
@@ -447,21 +460,24 @@ static constexpr float    kSwitchOn    = 162.0f;              // 1900 us
 static constexpr float    kSwitchSlew  = 9000.0f;             // deg/s @100 %
 
 static const AnimStep kLionSteps[] = {
-    // Rest at home 10 s, actuator retracting (power-up: this homes it).
-    {   .label      = "rest",
+    // Show start only: retract the lion fully (and home the coil, should a
+    // restart catch it raised). This also serves as the first rest.
+    {   .label      = "tilt homing",
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
         .deg        = {0.0f, kTiltDown},
         .speed      = {kCoilDps, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
         .servoDeg   = {kSwitchOff, kSwitchOff},
         .servoSpeed = {kSwitchSlew, kSwitchSlew},
-        .durationMs = 10000,
+        .durationMs = kTiltTravelMs,         // time for a full retract
         .fixedSpeed = {false, true} },
 
-    // Activation: raise the coil; the lion stays down.
+    // ---- the loop starts here (kLionLoopStep) ----------------------------
+
+    // Activation: raise the coil; the lion stays down, unpowered.
     {   .label      = "coil rising",
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
-        .deg        = {kCoilTopDeg, kTiltDown},
+        .deg        = {kCoilTopDeg, kTiltOff},
         .speed      = {kCoilDps, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
         .servoDeg   = {kSwitchOff, kSwitchOff},
@@ -481,9 +497,10 @@ static const AnimStep kLionSteps[] = {
         .fixedSpeed = {false, true} },
 
     // Lion fully tilted: both RC switches on, and the peak holds for 10 s.
+    // The actuator holds its place unpowered.
     {   .label      = "peak hold",
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
-        .deg        = {kCoilTopDeg, kTiltUp},
+        .deg        = {kCoilTopDeg, kTiltOff},
         .speed      = {kCoilDps, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
         .servoDeg   = {kSwitchOn, kSwitchOn},
@@ -494,7 +511,7 @@ static const AnimStep kLionSteps[] = {
     // Deactivation: lower the coil; this step ends as it passes 80 % height.
     {   .label      = "coil lowering",
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
-        .deg        = {0.0f, kTiltUp},
+        .deg        = {0.0f, kTiltOff},
         .speed      = {kCoilDps, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
         .servoDeg   = {kSwitchOff, kSwitchOff},
@@ -516,18 +533,30 @@ static const AnimStep kLionSteps[] = {
         .durationMs = kTiltTravelMs,         // time for a full retract
         .fixedSpeed = {false, true} },
 
-    // If the coil is still descending, wait for it; then the rest (step 1)
-    // starts with both at home.
+    // If the coil is still descending, wait for it.
     {   .label      = "coil homing",
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
-        .deg        = {0.0f, kTiltDown},
+        .deg        = {0.0f, kTiltOff},
         .speed      = {kCoilDps, 0.0f},
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
         .servoDeg   = {kSwitchOff, kSwitchOff},
         .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = 0,                     // until the coil arrives
         .fixedSpeed = {false, true} },
+
+    // Rest 10 s with both at home and the lion unpowered; then the loop
+    // returns to "coil rising".
+    {   .label      = "rest",
+        .act        = {AnimAct::POSITION, AnimAct::DUTY},
+        .deg        = {0.0f, kTiltOff},
+        .speed      = {kCoilDps, 0.0f},
+        .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
+        .servoDeg   = {kSwitchOff, kSwitchOff},
+        .servoSpeed = {kSwitchSlew, kSwitchSlew},
+        .durationMs = 10000,
+        .fixedSpeed = {false, true} },
 };
+static constexpr uint8_t kLionLoopStep = 1;   // "coil rising"
 
 // =============================================================================
 //  Station 9 - Sign Flipper
@@ -589,7 +618,8 @@ static const StationProgram kPrograms[] = {
     {6, "Robot",     100, kRobotSteps,     (uint8_t)(sizeof(kRobotSteps)     / sizeof(AnimStep))},
     {7, "Cheer Meter",  50, kCheerMeterSteps, (uint8_t)(sizeof(kCheerMeterSteps) / sizeof(AnimStep)),
         kCheerMeterOffline, (uint8_t)(sizeof(kCheerMeterOffline) / sizeof(OfflineBeat))},
-    {8, "Lion",      100, kLionSteps,      (uint8_t)(sizeof(kLionSteps)      / sizeof(AnimStep))},
+    {8, "Lion",      100, kLionSteps,      (uint8_t)(sizeof(kLionSteps)      / sizeof(AnimStep)),
+        nullptr, 0, nullptr, kLionLoopStep},
     {9, "Sign Flipper", 100, kSignFlipperSteps, (uint8_t)(sizeof(kSignFlipperSteps) / sizeof(AnimStep))},
     {20, "Volcano",  50, kVolcanoSteps,    (uint8_t)(sizeof(kVolcanoSteps)    / sizeof(AnimStep)),
         nullptr, 0, &kVolcanoSpeed},
