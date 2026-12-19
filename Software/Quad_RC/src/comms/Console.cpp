@@ -13,6 +13,7 @@
 #include "../drivers/As5600.h"
 #include "../motion/Bts7960Channel.h"
 #include "../motion/FollowMonitor.h"
+#include "../system/FaultRestart.h"
 #include "../motion/MotorChannel.h"
 #include "../motion/RoboclawChannel.h"
 #include "../animation/AnimationEngine.h"
@@ -613,6 +614,22 @@ static void cmdBoard() {
                                                             : "not on this board");
 }
 
+// Auto-restart (FaultRestart): one pending now, or the one that started this
+// boot - the fault record itself does not survive the reboot, this does.
+static void printRestartLine() {
+    int32_t left = FaultRestart::msUntilRestart();
+    if (left >= 0) {
+        out().printf("restart   : auto-restart in %.1f s ('fault ack' cancels)\r\n",
+                      left / 1000.0f);
+    }
+    if (FaultRestart::restarted()) {
+        out().print("restart   : this boot was an auto-restart after ");
+        printFaultNames(FaultRestart::causeFaults());
+        uint32_t n = FaultRestart::runCount();
+        out().printf(" (%lu in a row)\r\n", (unsigned long)n);
+    }
+}
+
 void Console::cmdStatus() {
     Snapshot s = SharedState::read();
     uint32_t up = millis() / 1000;
@@ -641,6 +658,7 @@ void Console::cmdStatus() {
     out().print(" | latched ");
     printFaultNames(s.faultsLatched);
     out().println();
+    printRestartLine();
     if (RemoteUpdate::receiving()) {
         out().printf("update    : receiving %lu/%lu bytes over RS485 - every motor coasts\r\n",
                      (unsigned long)RemoteUpdate::received(), (unsigned long)RemoteUpdate::size());
@@ -680,6 +698,7 @@ void Console::cmdStatus() {
 
 void Console::cmdFaults() {
     uint32_t active = Faults::active(), latched = Faults::latched();
+    printRestartLine();
     if (!active && !latched) { out().println("no faults"); return; }
     for (uint8_t b = 0; b < FAULT_COUNT; b++) {
         uint32_t m = 1u << b;
