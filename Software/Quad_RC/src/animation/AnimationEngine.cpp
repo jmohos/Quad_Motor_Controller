@@ -38,6 +38,19 @@ void AnimationEngine::logEvent(uint32_t nowMs, StepEnd cause, uint8_t from, uint
     e.cause    = cause;
     _logSeq++;
 }
+
+void AnimationEngine::report(uint32_t nowMs, uint8_t event) {
+    _reportCount++;
+    _reportId = event;
+    _reportMs = nowMs;
+}
+
+// The step that would have ended a sound is not coming: say so instead. Only
+// for a program that reports events at all.
+void AnimationEngine::reportHalted(uint32_t nowMs) {
+    if (_reportCount && _reportId != ANIMCOM_EVENT_HALTED) report(nowMs, ANIMCOM_EVENT_HALTED);
+}
+
 static constexpr uint32_t kArriveMarginMs = 1500;    // added to arrival timeout
 
 void AnimationEngine::begin() {
@@ -48,7 +61,10 @@ void AnimationEngine::begin() {
 void AnimationEngine::reset() {
     // Called on re-entering an operating state, e.g. after a fault took the
     // machine out mid-step: log the interruption so the trace shows it.
-    if (_stepEntered) logEvent(millis(), StepEnd::STOPPED, _step, 0);
+    if (_stepEntered) {
+        logEvent(millis(), StepEnd::STOPPED, _step, 0);
+        reportHalted(millis());
+    }
     _step = 0;
     _stepStartMs = millis();
     _stepEntered = false;
@@ -385,7 +401,10 @@ void AnimationEngine::advance(uint32_t nowMs, StepEnd why) {
 // The program halts (stop, master manual): log it if a step was actually
 // running, rewind to step 1, and make the next entry log a fresh start.
 void AnimationEngine::halt(uint32_t nowMs) {
-    if (_stepEntered) logEvent(nowMs, StepEnd::STOPPED, _step, 0);
+    if (_stepEntered) {
+        logEvent(nowMs, StepEnd::STOPPED, _step, 0);
+        reportHalted(nowMs);
+    }
     for (GaugeTrack& g : _gauge) g.live = false;
     _step = 0;
     _stepEntered = false;
@@ -439,11 +458,7 @@ void AnimationEngine::update(float dt, uint32_t nowMs,
         }
         _stepStartMs = nowMs;
         _stepEntered = true;
-        if (s.reportEvent) {
-            _reportCount++;
-            _reportId = s.reportEvent;
-            _reportMs = nowMs;
-        }
+        if (s.reportEvent) report(nowMs, s.reportEvent);
         for (GaugeTrack& g : _gauge) g.live = false;   // re-seed from the needle
         // Deadline is fixed on entry - see arrivalTimeoutMs().
         _stepDeadlineMs = nowMs + arrivalTimeoutMs(s, show.intensity, motors, servos);

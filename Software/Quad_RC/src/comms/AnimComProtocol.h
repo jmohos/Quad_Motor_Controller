@@ -68,7 +68,9 @@ extern "C" {
  */
 #define ANIMCOM_MSG_EVENTS          0x05u
 #define ANIMCOM_EVENTS_REPLY_LEN    4u
-#define ANIMCOM_EVENT_LION_PEAK     1u   /* station 8: coil at the top, lion fully tilted */
+#define ANIMCOM_EVENT_LION_LIFT     1u   /* station 8: coil at the top, the lion starts to tilt up */
+#define ANIMCOM_EVENT_LION_END      2u   /* station 8: the coil starts down */
+#define ANIMCOM_EVENT_HALTED        255u /* any station: its program stopped part-way */
 
 /*
  * Remote console. These frames are maintenance traffic: they do not count

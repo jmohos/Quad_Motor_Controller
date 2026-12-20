@@ -38,7 +38,7 @@
 //      .wobbleDeg  GAUGE only: +- sine added to the needle target, with
 //      .wobbleMs   period wobbleMs, for a "live" reading (see Meter)
 //      .reportEvent  tell the animation controller when this step begins,
-//                  so it can play a sound (last in the step; see Lion)
+//                  so it can start or stop a sound (last in the step; see Lion)
 //
 //  Channels are independent WITHIN a step and synchronised BY the step: the
 //  program does not move to the next beat until this one's end condition is
@@ -497,7 +497,8 @@ static const AnimStep kLionSteps[] = {
         .servoDeg   = {kSwitchOn, kSwitchOn},
         .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = kTiltTravelMs,         // time for a full extend
-        .fixedSpeed = {false, true} },
+        .fixedSpeed = {false, true},
+        .reportEvent = ANIMCOM_EVENT_LION_LIFT },   // crackle starts
 
     // Lion fully tilted: both RC switches on, and the peak holds for 10 s.
     // The actuator holds its place unpowered.
@@ -509,8 +510,7 @@ static const AnimStep kLionSteps[] = {
         .servoDeg   = {kSwitchOn, kSwitchOn},
         .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = 10000,
-        .fixedSpeed = {false, true},
-        .reportEvent = ANIMCOM_EVENT_LION_PEAK },   // electrical crackle
+        .fixedSpeed = {false, true} },
 
     // Deactivation: lower the coil; this step ends as it passes 80 % height.
     {   .label      = "coil lowering",
@@ -523,7 +523,8 @@ static const AnimStep kLionSteps[] = {
         .durationMs = 0,
         .fixedSpeed = {false, true},
         .passMotor  = 1,
-        .passDeg    = kCoilCueDeg },
+        .passDeg    = kCoilCueDeg,
+        .reportEvent = ANIMCOM_EVENT_LION_END },    // crackle stops
 
     // Below 80 %: the coil keeps going without a stop; the lion retracts
     // for a full stroke.

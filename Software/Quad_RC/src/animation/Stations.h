@@ -106,7 +106,8 @@ struct AnimStep {
     uint32_t smoothMs;
 
     // Event the animation controller is told about when this step begins
-    // (ANIMCOM_EVENT_*, AnimComProtocol.h), e.g. to play a sound. 0 = none.
+    // (ANIMCOM_EVENT_*, AnimComProtocol.h), e.g. to start or stop a sound. 0 = none.
+    // A program that stops part-way reports ANIMCOM_EVENT_HALTED by itself.
     uint8_t  reportEvent;
 };
 

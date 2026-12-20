@@ -99,6 +99,8 @@ private:
     static void advance(uint32_t nowMs, StepEnd why);
     static void halt(uint32_t nowMs);
     static void logEvent(uint32_t nowMs, StepEnd cause, uint8_t from, uint8_t to);
+    static void report(uint32_t nowMs, uint8_t event);
+    static void reportHalted(uint32_t nowMs);
 
     static const StationProgram* _prog;
     static uint8_t  _step;
