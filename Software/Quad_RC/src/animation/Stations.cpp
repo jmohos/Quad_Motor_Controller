@@ -447,7 +447,9 @@ static constexpr float    kCoilTopDeg  = 3200.0f;             // coil raised, ~4
                                                               // (2800 deg measured 39 in);
                                                               // = m1.travelmax on the unit
 static constexpr float    kCoilCueDeg  = kCoilTopDeg * 0.8f;  // lowering cue
-static constexpr float    kCoilDps     = 180.0f;              // deg/s @100 %, up and down
+static constexpr float    kCoilDps     = 216.0f;              // deg/s @100 %, up and down
+                                                              // (180 + 20 %; lift drive was
+                                                              // ~69 % at 180)
 static constexpr float    kTiltUp      = 100.0f;              // % duty, extend
 static constexpr float    kTiltDown    = -100.0f;             // % duty, retract
 static constexpr float    kTiltOff     = 0.0f;                // % duty, no power
