@@ -411,12 +411,12 @@ static const OfflineBeat kCheerMeterOffline[] = {
 };
 
 // =============================================================================
-//  Station 8 - Lion Tesla Coil (Roboclaw)
-//  M1 coil lifter (wheelchair motor, quad encoder), homed to its limit
-//  switch at startup. M2 lion tilter is a linear actuator with NO encoder:
-//  it is driven open loop, full forward to lift and full reverse to lower,
-//  and cuts itself off at each end of travel - so its moves are timed, not
-//  measured. Servos 3 and 4 feed RC-receiver-style switches: ON (1900 us)
+//  Station 8 - Lion Tesla Coil (BTS7960 x2)
+//  M1 coil lifter is a garage door opener track (BTS7960, AS5600 encoder),
+//  homed to its limit switch at startup. M2 lion tilter is a linear
+//  actuator (BTS7960) with NO encoder: it is driven open loop, full forward
+//  to lift and full reverse to lower, so its moves are timed, not measured.
+//  Servos 3 and 4 feed RC-receiver-style switches: ON (1900 us)
 //  during lion lift and hold, OFF (1250 us) in every other step. While homing
 //  or stopped they sit at their startup angle instead, so set s3.startup and
 //  s4.startup to 45 (OFF) on this station.
