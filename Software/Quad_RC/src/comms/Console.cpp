@@ -1399,6 +1399,10 @@ void Console::cmdAnim(int argc, char** argv) {
                   (unsigned long)s.animRxFrames,
                   (unsigned long)s.animCrcErrors,
                   (unsigned long)s.animSeqGaps);
+    if (s.reportCount) {
+        out().printf("events    : %lu for the controller, last id %u, %.1f s ago\r\n",
+                      (unsigned long)s.reportCount, s.reportId, (millis() - s.reportMs) * 0.001f);
+    }
     for (uint8_t v = 0; v < Board::NUM_SERVOS; v++) {
         out().printf("servo %u   : target %.1f deg, at %.1f deg\r\n",
                       v + 3, s.servoTarget[v], s.servoActual[v]);

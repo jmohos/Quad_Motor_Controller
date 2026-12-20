@@ -17,7 +17,7 @@
  *   RS485 half duplex, 115200 baud, 8N1, master to endpoints.
  *   Show control is one-way. A station transmits only to answer a request
  *   addressed to it alone (never a broadcast), so the bus never has two
- *   talkers. Msg type 0x05 stays reserved for station status reporting.
+ *   talkers.
  *
  * Replies (station -> master): station_id is the REPLYING station's own ID
  * and msg_type is the request's type | ANIMCOM_REPLY. Every other station
@@ -26,8 +26,9 @@
  * Only one master may drive the bus at a time. Each station has its own
  * RS485 run back to the animation controller's splitter; for maintenance
  * the station's cable is moved to a laptop's USB-RS485 adapter, and the
- * laptop tools stand in for the controller. The controller itself never
- * sends maintenance traffic.
+ * laptop tools stand in for the controller. Of the requests below, the
+ * controller itself sends only EVENTS and (tablet, DIAGNOSTICS page)
+ * UPDATE_STATUS.
  */
 
 #ifdef __cplusplus
@@ -49,11 +50,25 @@ extern "C" {
 #define ANIMCOM_MSG_TRIGGER_EFFECT  0x02u
 #define ANIMCOM_MSG_MANUAL_SINGLE   0x03u
 #define ANIMCOM_MSG_MANUAL_BULK     0x04u
-#define ANIMCOM_MSG_STATUS_REPORT   0x05u   /* reserved: station -> master */
 #define ANIMCOM_MSG_CONSOLE_IN      0x06u   /* typed text for the console */
 #define ANIMCOM_MSG_CONSOLE_POLL    0x07u   /* ask for buffered console output */
 
 #define ANIMCOM_REPLY               0x80u   /* msg_type flag on station replies */
+
+/*
+ * EVENTS (0x05) -- how a controller learns that a figure reached a point in
+ * its cycle, e.g. to play a sound. Sent by the controller while the show runs,
+ * to one station, no payload. Not show-link activity.
+ *   Reply 0x85, 4 bytes:
+ *   [0] events since power-up: 0 = none yet, then 1..255, 1..255, ...
+ *   [1] id of the latest event. Ids are per station; see ANIMCOM_EVENT_*
+ *   [2..3] its age in ms, uint16 little-endian, 65535 = that or older
+ * A new event is a changed [0], so a lost reply costs nothing: the next one
+ * still shows it. Two events between two requests: only the later is seen.
+ */
+#define ANIMCOM_MSG_EVENTS          0x05u
+#define ANIMCOM_EVENTS_REPLY_LEN    4u
+#define ANIMCOM_EVENT_LION_PEAK     1u   /* station 8: coil at the top, lion fully tilted */
 
 /*
  * Remote console. These frames are maintenance traffic: they do not count

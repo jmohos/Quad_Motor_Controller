@@ -79,6 +79,10 @@ public:
     static uint32_t stepDeadlineMs() { return _stepDeadlineMs; }
     static uint32_t eventSeq()       { return _logSeq; }   // events ever logged
     static const AnimEvent& event(uint32_t seq) { return _log[seq % ANIM_LOG_LEN]; }
+    // Events for the animation controller (AnimStep::reportEvent).
+    static uint32_t reportCount()    { return _reportCount; }   // since power-up
+    static uint8_t  reportId()       { return _reportId; }      // the latest
+    static uint32_t reportMs()       { return _reportMs; }      // when it began
 
 private:
     static void applyStep(const AnimStep& s, uint8_t intensity, uint32_t nowMs,
@@ -121,4 +125,6 @@ private:
     static void gaugePlan(GaugeTrack& g, float dest, float vmax, float amax,
                           float minS, uint32_t nowMs);
     static uint32_t  _logSeq;
+    static uint32_t  _reportCount, _reportMs;
+    static uint8_t   _reportId;
 };

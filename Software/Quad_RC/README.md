@@ -25,7 +25,8 @@ A board can also be reached through its RS485 port, with no USB cable: the
 full console, and loading a new program. Each station has its own RS485 run
 back to the animation controller's splitter; for maintenance you move that
 cable to a laptop's USB-RS485 adapter, and the laptop stands in for the
-controller. (The controller itself never carries this traffic.)
+controller. (The controller itself sends only two of the requests: events,
+while the show runs, and the tablet's DIAGNOSTICS check.)
 
 ### Before the first time
 

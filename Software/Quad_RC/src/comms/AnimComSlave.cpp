@@ -6,6 +6,7 @@
 #include "../motion/RoboclawChannel.h"
 #include "../system/Faults.h"
 #include "../system/Settings.h"
+#include "../system/SharedState.h"
 
 AnimComFrame  AnimComSlave::_frame;
 AnimShowState AnimComSlave::_show;
@@ -186,6 +187,11 @@ void AnimComSlave::dispatchFrame() {
     }
     _consoleSeqValid = false;   // see handleConsoleIn()
 
+    if (_frame.msg_type == ANIMCOM_MSG_EVENTS) {
+        if (_frame.station_id == Settings::activeStationId()) handleEvents();
+        return;
+    }
+
     if (_frame.msg_type >= ANIMCOM_MSG_UPDATE_BEGIN &&
         _frame.msg_type <= ANIMCOM_MSG_UPDATE_ABORT) {
         if (_frame.station_id != Settings::activeStationId()) return;
@@ -257,6 +263,21 @@ void AnimComSlave::dispatchFrame() {
     default:
         break;
     }
+}
+
+// --- events for the animation controller -------------------------------------
+
+void AnimComSlave::handleEvents() {
+    const Snapshot s = SharedState::read();
+    uint8_t p[ANIMCOM_EVENTS_REPLY_LEN] = {0, 0, 0xFF, 0xFF};
+    if (s.reportCount) {
+        const uint32_t age = min(millis() - s.reportMs, (uint32_t)0xFFFF);
+        p[0] = (uint8_t)((s.reportCount - 1) % 255 + 1);   // 0 is kept for "none yet"
+        p[1] = s.reportId;
+        p[2] = (uint8_t)age;
+        p[3] = (uint8_t)(age >> 8);
+    }
+    sendReply(ANIMCOM_MSG_EVENTS | ANIMCOM_REPLY, p, sizeof(p));
 }
 
 // --- remote console ----------------------------------------------------------

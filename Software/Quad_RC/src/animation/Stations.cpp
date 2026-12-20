@@ -1,4 +1,5 @@
 #include "Stations.h"
+#include "../comms/AnimComProtocol.h"   // ANIMCOM_EVENT_*
 
 // =============================================================================
 //  Editing guide
@@ -36,6 +37,8 @@
 //      .passDeg    passes passDeg heading for its target (see Lion, below)
 //      .wobbleDeg  GAUGE only: +- sine added to the needle target, with
 //      .wobbleMs   period wobbleMs, for a "live" reading (see Meter)
+//      .reportEvent  tell the animation controller when this step begins,
+//                  so it can play a sound (last in the step; see Lion)
 //
 //  Channels are independent WITHIN a step and synchronised BY the step: the
 //  program does not move to the next beat until this one's end condition is
@@ -506,7 +509,8 @@ static const AnimStep kLionSteps[] = {
         .servoDeg   = {kSwitchOn, kSwitchOn},
         .servoSpeed = {kSwitchSlew, kSwitchSlew},
         .durationMs = 10000,
-        .fixedSpeed = {false, true} },
+        .fixedSpeed = {false, true},
+        .reportEvent = ANIMCOM_EVENT_LION_PEAK },   // electrical crackle
 
     // Deactivation: lower the coil; this step ends as it passes 80 % height.
     {   .label      = "coil lowering",

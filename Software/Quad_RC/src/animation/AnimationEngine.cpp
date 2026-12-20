@@ -11,6 +11,9 @@ StepEnd  AnimationEngine::_pendingCause = StepEnd::START;
 AnimEvent AnimationEngine::_log[ANIM_LOG_LEN] = {};
 AnimationEngine::GaugeTrack AnimationEngine::_gauge[Board::NUM_MOTORS] = {};
 uint32_t  AnimationEngine::_logSeq = 0;
+uint32_t  AnimationEngine::_reportCount = 0;
+uint32_t  AnimationEngine::_reportMs = 0;
+uint8_t   AnimationEngine::_reportId = 0;
 
 static constexpr float    kMinSpeedDps    = 5.0f;    // intensity floor
 
@@ -436,6 +439,11 @@ void AnimationEngine::update(float dt, uint32_t nowMs,
         }
         _stepStartMs = nowMs;
         _stepEntered = true;
+        if (s.reportEvent) {
+            _reportCount++;
+            _reportId = s.reportEvent;
+            _reportMs = nowMs;
+        }
         for (GaugeTrack& g : _gauge) g.live = false;   // re-seed from the needle
         // Deadline is fixed on entry - see arrivalTimeoutMs().
         _stepDeadlineMs = nowMs + arrivalTimeoutMs(s, show.intensity, motors, servos);

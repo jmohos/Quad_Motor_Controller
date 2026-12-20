@@ -14,8 +14,7 @@
 //  errors raises the non-critical ANIMCOM ERRS warning.
 //
 //  The DE pin is held low (listening) except while answering a request
-//  addressed to this station alone (remote console and program load). Msg type
-//  0x05 stays reserved for station-to-master status reporting.
+//  addressed to this station alone (events, remote console and program load).
 // =============================================================================
 #include <Arduino.h>
 #include "AnimComProtocol.h"
@@ -41,6 +40,7 @@ private:
     static void dispatchFrame();
     static void republish();
 
+    static void handleEvents();               // which point of the cycle was reached
     // Remote console (maintenance traffic - not show-link activity)
     static void handleConsoleIn();
     static void handleConsolePoll();

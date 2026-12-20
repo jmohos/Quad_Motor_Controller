@@ -104,6 +104,10 @@ struct AnimStep {
     // definite finish); longer moves are paced by .speed and the motor's
     // accel. Longer = lazier, heavier-looking needle.
     uint32_t smoothMs;
+
+    // Event the animation controller is told about when this step begins
+    // (ANIMCOM_EVENT_*, AnimComProtocol.h), e.g. to play a sound. 0 = none.
+    uint8_t  reportEvent;
 };
 
 // Sentinel for a step that never advances on its own (continuous motion).

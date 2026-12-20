@@ -77,6 +77,9 @@ struct Snapshot {
     int32_t  animStepTimeoutMs;    // arrival steps: ms left before the deadline
     uint32_t animEventSeq;         // transitions ever logged
     AnimEvent animEvents[ANIM_LOG_LEN];   // last few, indexed seq % ANIM_LOG_LEN
+    uint32_t reportCount;          // events for the animation controller since boot
+    uint32_t reportMs;             // when the latest happened
+    uint8_t  reportId;             // ANIMCOM_EVENT_* of the latest
     uint32_t animRxFrames, animCrcErrors, animSeqGaps;
 
     bool     rcBusOnline;          // Roboclaw answering on packet serial
