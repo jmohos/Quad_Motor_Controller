@@ -1385,8 +1385,10 @@ void Console::cmdAnim(int argc, char** argv) {
         printStepCommands(*st, s.animEffIntensity);
         printStepWait(*st, s);
     }
-    out().printf("show      : %s intensity %u%%%s\r\n",
-                  animStateName(s.animState), s.animIntensity,
+    out().printf("show      : %s intensity %u%%", animStateName(s.animState), s.animIntensity);
+    if (s.animEffIntensity != s.animIntensity)
+        out().printf(" -> plays at %u%%", s.animEffIntensity);
+    out().printf("%s\r\n",
                   AnimComSlave::controlSimulated()
                       ? "  [bench override - 'sim anim off' to release]" : "");
     out().printf("autorun   : %s (master silent -> %s)\r\n",

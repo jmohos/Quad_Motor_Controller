@@ -626,7 +626,8 @@ static const StationProgram kPrograms[] = {
     {7, "Cheer Meter",  50, kCheerMeterSteps, (uint8_t)(sizeof(kCheerMeterSteps) / sizeof(AnimStep)),
         kCheerMeterOffline, (uint8_t)(sizeof(kCheerMeterOffline) / sizeof(OfflineBeat))},
     {8, "Lion",      100, kLionSteps,      (uint8_t)(sizeof(kLionSteps)      / sizeof(AnimStep)),
-        nullptr, 0, nullptr, kLionLoopStep},
+        nullptr, 0, nullptr, kLionLoopStep,
+        50},    // master 0-100 % plays as 50-100 %: slower risks a coil stall
     {9, "Sign Flipper", 100, kSignFlipperSteps, (uint8_t)(sizeof(kSignFlipperSteps) / sizeof(AnimStep))},
     {20, "Volcano",  50, kVolcanoSteps,    (uint8_t)(sizeof(kVolcanoSteps)    / sizeof(AnimStep)),
         nullptr, 0, &kVolcanoSpeed},

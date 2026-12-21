@@ -280,6 +280,14 @@ static void applyStateToChannels(SysState state, float dt, uint32_t nowMs,
             eff.intensity = AnimationEngine::offlineIntensity(nowMs - g_offlineSinceMs);
         } else {
             g_offlinePlaying = false;
+            // The master's own show value: lift it onto the program's floor
+            // (StationProgram::minIntensity). A bench 'sim anim' is the real
+            // scale, so it is left alone.
+            if (prog && prog->minIntensity && !AnimComSlave::controlSimulated() &&
+                eff.intensity <= 100) {
+                eff.intensity = (uint8_t)(prog->minIntensity +
+                    ((100 - prog->minIntensity) * eff.intensity + 50) / 100);
+            }
         }
         g_effIntensity = eff.intensity;
         AnimationEngine::update(dt, nowMs, eff, g_motor, g_servo, driven);

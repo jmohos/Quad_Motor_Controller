@@ -156,6 +156,14 @@ struct StationProgram {
     // restart, recovery from a fault) - e.g. homing an actuator that has no
     // encoder. 0 = loop the whole program.
     uint8_t            loopStep;
+
+    // Optional: the slowest the master can make this station run. The
+    // master's 0..100 % is spread over minIntensity..100 % (above 100 % it
+    // passes through), so a show turned right down still moves the figure
+    // briskly enough not to stall. Only the master's value is remapped: a
+    // bench 'sim anim run' and local play are taken as given. 0 = no floor.
+    // Not for a GAUGE station, where the intensity is the reading.
+    uint8_t            minIntensity;
 };
 
 // Returns nullptr when this station ID has no program defined.
