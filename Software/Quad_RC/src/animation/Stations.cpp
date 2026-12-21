@@ -551,7 +551,7 @@ static const AnimStep kLionSteps[] = {
         .durationMs = 0,                     // until the coil arrives
         .fixedSpeed = {false, true} },
 
-    // Rest 10 s with both at home and the lion unpowered; then the loop
+    // Rest 5 s with both at home and the lion unpowered; then the loop
     // returns to "coil rising".
     {   .label      = "rest",
         .act        = {AnimAct::POSITION, AnimAct::DUTY},
@@ -560,7 +560,7 @@ static const AnimStep kLionSteps[] = {
         .servoAct   = {ServoAct::MOVE, ServoAct::MOVE},
         .servoDeg   = {kSwitchOff, kSwitchOff},
         .servoSpeed = {kSwitchSlew, kSwitchSlew},
-        .durationMs = 10000,
+        .durationMs = 5000,                  // time at the bottom
         .fixedSpeed = {false, true} },
 };
 static constexpr uint8_t kLionLoopStep = 1;   // "coil rising"
