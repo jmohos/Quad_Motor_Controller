@@ -35,10 +35,16 @@ private:
     // Core 1 ticks at 200 Hz, so a quarter second of silence is far beyond
     // any legitimate pause and still well inside the hardware timeout.
     static constexpr uint32_t kStallLimitMs = 250;
+    // Core 1 waits for core 0's bring-up, then runs setup1(). If it has not
+    // ticked this long after the watchdog was (re)armed, it is stuck in
+    // setup1() - stop feeding so the board resets and tries again, rather
+    // than treating "not started yet" as healthy forever.
+    static constexpr uint32_t kCore1StartLimitMs = 5000;
 
     static volatile uint32_t _tick;
     static uint32_t _lastTick;
     static uint32_t _lastTickMs;
     static uint32_t _stalls;
+    static uint32_t _armedMs;
     static bool     _armed;
 };

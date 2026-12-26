@@ -62,6 +62,10 @@ static volatile bool g_core0Ready = false;
 
 static uint32_t g_loopOverruns = 0;
 
+// Longest setup() may take before the watchdog resets the board. The RP2040's
+// limit is ~8.3 s; setup() normally takes well under a second.
+static constexpr uint32_t kBootWatchdogMs = 8000;
+
 // =============================================================================
 //  Core 0 — console / UI / comms
 // =============================================================================
@@ -82,6 +86,12 @@ void setup() {
     digitalWrite(Board::RS485_DE, LOW);
     pinMode(Board::STATUS_LED, OUTPUT);
 
+    // Arm a long watchdog before any bring-up that could hang on a cold or
+    // sagging supply (flash, TFT, UARTs). Nothing feeds it during setup(), so
+    // a bring-up that never finishes resets the board and tries again; it is
+    // re-armed at the normal timeout once setup() is done.
+    Watchdog::begin(kBootWatchdogMs);
+
     FaultRestart::begin();   // why the last boot ended, if a fault restarted it
     SharedState::begin();
     JogBus::begin();
@@ -96,7 +106,8 @@ void setup() {
 
     g_core0Ready = true;   // release core 1
 
-    // Armed last, so none of the bring-up above can trip it.
+    // Re-armed at the normal timeout now bring-up is done; the early arm
+    // above covers a bring-up that hangs.
     Watchdog::begin();
 }
 

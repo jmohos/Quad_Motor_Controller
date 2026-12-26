@@ -164,6 +164,14 @@ struct StationProgram {
     // bench 'sim anim run' and local play are taken as given. 0 = no floor.
     // Not for a GAUGE station, where the intensity is the reading.
     uint8_t            minIntensity;
+
+    // Optional: restart the station when this many program loops in a row
+    // each had a step end on its arrival timeout - the show is running but a
+    // figure is not getting where it is sent (a slipping belt, a light that
+    // never reaches its end, a servo that cannot land). The fault restarts
+    // and re-homes it. Only for a program whose steps never time out in a
+    // healthy show. 0 = off.
+    uint8_t            stallLoops;
 };
 
 // Returns nullptr when this station ID has no program defined.

@@ -4,6 +4,7 @@
 #include "../motion/Homing.h"
 #include "../motion/RoboclawChannel.h"
 #include "Faults.h"
+#include "JogBus.h"
 #include "Settings.h"
 
 volatile SysState StateMachine::_state = SysState::BOOT;
@@ -15,7 +16,29 @@ volatile bool     StateMachine::_homeHaltReq = false;
 volatile bool     StateMachine::_linkOnline = false;
 bool              StateMachine::_homeAll    = false;
 
-static constexpr uint32_t kBootDwellMs = 500;    // let bring-up faults surface
+// Let bring-up faults surface, and let the motor supply settle before the
+// homing inrush: on the float every station's breaker comes up at once, and
+// a BTS7960 station has no Roboclaw answer to wait on (was 500 ms).
+static constexpr uint32_t kBootDwellMs = 2000;
+
+// The show must start within this of power-up or a restart. BOOT and HOME
+// already end on their own (bus grace, per-axis homing timeouts); this is
+// the backstop for anything that keeps them from ending, so the station
+// faults and FaultRestart tries again instead of sitting still.
+static constexpr uint32_t kBootLimitMs      = 30000;
+static constexpr uint32_t kHomeLimitMarginMs = 30000;   // past the longest hometimeout
+
+// MANUAL with nothing jogged for this long hands the board back to the show.
+// A master-driven manual (AnimCom MANUAL) is the controller's and untouched.
+static constexpr uint32_t kManualIdleMs = 10UL * 60UL * 1000UL;
+
+static uint32_t homeLimitMs() {
+    float worstS = 0.0f;
+    for (uint8_t m = 0; m < Board::NUM_MOTORS; m++) {
+        if (Settings::d.motor[m].homeTimeoutS > worstS) worstS = Settings::d.motor[m].homeTimeoutS;
+    }
+    return (uint32_t)(worstS * 1000.0f) + kHomeLimitMarginMs;
+}
 
 void StateMachine::begin() {
     enter(SysState::BOOT, millis());
@@ -57,6 +80,13 @@ void StateMachine::enter(SysState s, uint32_t nowMs) {
 void StateMachine::update(uint32_t nowMs) {
     // A critical fault preempts every state.
     if (_state != SysState::FAULT && Faults::anyCritical()) {
+        enter(SysState::FAULT, nowMs);
+    }
+
+    // Backstop: stuck short of the show is a fault, and a fault restarts.
+    if ((_state == SysState::BOOT && nowMs - _stateEnteredMs > kBootLimitMs) ||
+        (_state == SysState::HOME && nowMs - _stateEnteredMs > homeLimitMs())) {
+        Faults::raise(FAULT_SHOW_STALLED);
         enter(SysState::FAULT, nowMs);
     }
 
@@ -110,10 +140,15 @@ void StateMachine::update(uint32_t nowMs) {
         else if (_linkOnline) enter(SysState::ONLINE_REMOTE_OP, nowMs);
         break;
 
-    case SysState::MANUAL_LOCAL_OP:
+    case SysState::MANUAL_LOCAL_OP: {
+        // Left in manual and forgotten: release it so the show carries on.
+        uint32_t lastUse = JogBus::lastActivityMs();
+        uint32_t since = (int32_t)(lastUse - _stateEnteredMs) > 0 ? lastUse : _stateEnteredMs;
+        if (_manualReq && nowMs - since > kManualIdleMs) _manualReq = false;
         if (_homeReq) { _homeReq = false; _homeAll = true; _manualReq = false; enter(SysState::HOME, nowMs); }
         else if (!_manualReq) enter(opState(), nowMs);
         break;
+    }
 
     case SysState::FAULT:
         if (_ackReq) {

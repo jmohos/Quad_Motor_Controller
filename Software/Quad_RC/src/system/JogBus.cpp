@@ -5,6 +5,7 @@ JogRequest JogBus::_req[Board::NUM_MOTORS];
 bool       JogBus::_servoActive[Board::NUM_SERVOS] = {false, false};
 float      JogBus::_servoDeg[Board::NUM_SERVOS] = {90.0f, 90.0f};
 bool       JogBus::_zeroReq[Board::NUM_MOTORS] = {false, false};
+volatile uint32_t JogBus::_lastMs = 0;
 
 void JogBus::begin() {
     mutex_init(&_mtx);
@@ -12,6 +13,7 @@ void JogBus::begin() {
 
 void JogBus::set(uint8_t motor, JogKind kind, float value) {
     if (motor >= Board::NUM_MOTORS) return;
+    _lastMs = millis();
     mutex_enter_blocking(&_mtx);
     _req[motor].kind  = kind;
     _req[motor].value = value;
@@ -36,6 +38,7 @@ void JogBus::clearAll() {
 
 void JogBus::setServo(uint8_t servo, bool active, float deg) {
     if (servo >= Board::NUM_SERVOS) return;
+    _lastMs = millis();
     mutex_enter_blocking(&_mtx);
     _servoActive[servo] = active;
     _servoDeg[servo] = deg;
@@ -60,6 +63,7 @@ float JogBus::servoDeg(uint8_t servo) {
 
 void JogBus::requestZero(uint8_t motor) {
     if (motor >= Board::NUM_MOTORS) return;
+    _lastMs = millis();
     mutex_enter_blocking(&_mtx);
     _zeroReq[motor] = true;
     mutex_exit(&_mtx);

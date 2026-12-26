@@ -36,10 +36,14 @@ public:
     static void requestZero(uint8_t motor);
     static bool takeZero(uint8_t motor);
 
+    // millis() of the last jog, servo or zero request: MANUAL's idle timer.
+    static uint32_t lastActivityMs() { return _lastMs; }
+
 private:
     static bool       _zeroReq[Board::NUM_MOTORS];
     static mutex_t    _mtx;
     static JogRequest _req[Board::NUM_MOTORS];
     static bool       _servoActive[Board::NUM_SERVOS];
     static float      _servoDeg[Board::NUM_SERVOS];
+    static volatile uint32_t _lastMs;
 };

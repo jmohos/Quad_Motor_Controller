@@ -24,6 +24,7 @@ enum FaultBit : uint8_t {
     FAULT_POS_RUNAWAY     = 12,  // commanded vs measured diverging
     FAULT_ANIMCOM_ERRORS  = 13,  // warn: CRC/framing error burst
     FAULT_LOOP_OVERRUN    = 14,  // warn: control loop missed its period
+    FAULT_SHOW_STALLED    = 15,  // should be performing but is not getting anywhere
     FAULT_COUNT
 };
 
@@ -46,7 +47,7 @@ public:
         (1u << FAULT_HOME_TIMEOUT_M1) | (1u << FAULT_HOME_TIMEOUT_M2) |
         (1u << FAULT_HOME_DIST_M1)    | (1u << FAULT_HOME_DIST_M2)    |
         (1u << FAULT_ENDSTOP_HIT_M1)  | (1u << FAULT_ENDSTOP_HIT_M2)  |
-        (1u << FAULT_POS_RUNAWAY);
+        (1u << FAULT_POS_RUNAWAY)     | (1u << FAULT_SHOW_STALLED);
 
     static constexpr uint32_t kCriticalMask =
         (1u << FAULT_RC_COMM)   | (1u << FAULT_RC_STATUS)      |
@@ -55,7 +56,7 @@ public:
         (1u << FAULT_HOME_TIMEOUT_M1) | (1u << FAULT_HOME_TIMEOUT_M2) |
         (1u << FAULT_HOME_DIST_M1)    | (1u << FAULT_HOME_DIST_M2)    |
         (1u << FAULT_ENDSTOP_HIT_M1)  | (1u << FAULT_ENDSTOP_HIT_M2)  |
-        (1u << FAULT_POS_RUNAWAY);
+        (1u << FAULT_POS_RUNAWAY)     | (1u << FAULT_SHOW_STALLED);
 
     static void raise(FaultBit b)      { _active |= mask(b); _latched |= mask(b); }
     static void clear(FaultBit b)      { _active &= ~mask(b); }  // latched copy stays

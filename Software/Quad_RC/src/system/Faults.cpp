@@ -20,6 +20,7 @@ const char* Faults::name(FaultBit b) {
         "MOTOR RUNAWAY",    // FAULT_POS_RUNAWAY - not following its command
         "ANIMCOM ERRS",     // FAULT_ANIMCOM_ERRORS
         "LOOP OVERRUN",     // FAULT_LOOP_OVERRUN
+        "SHOW STALLED",     // FAULT_SHOW_STALLED - stuck short of the show
     };
     return (b < FAULT_COUNT) ? kNames[b] : "?";
 }

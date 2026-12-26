@@ -1,5 +1,6 @@
 #include "AnimationEngine.h"
 #include "../comms/AnimComProtocol.h"
+#include "../system/Faults.h"
 #include "../system/Settings.h"
 
 const StationProgram* AnimationEngine::_prog = nullptr;
@@ -8,6 +9,8 @@ uint32_t AnimationEngine::_stepStartMs = 0;
 uint32_t AnimationEngine::_stepDeadlineMs = 0;
 bool     AnimationEngine::_stepEntered = false;
 StepEnd  AnimationEngine::_pendingCause = StepEnd::START;
+uint8_t  AnimationEngine::_loopTimeouts = 0;
+uint8_t  AnimationEngine::_badLoops = 0;
 AnimEvent AnimationEngine::_log[ANIM_LOG_LEN] = {};
 AnimationEngine::GaugeTrack AnimationEngine::_gauge[Board::NUM_MOTORS] = {};
 uint32_t  AnimationEngine::_logSeq = 0;
@@ -69,6 +72,8 @@ void AnimationEngine::reset() {
     _stepStartMs = millis();
     _stepEntered = false;
     _pendingCause = StepEnd::START;
+    _loopTimeouts = 0;
+    _badLoops = 0;
 }
 
 uint8_t AnimationEngine::defaultIntensity() {
@@ -388,11 +393,23 @@ StepEnd AnimationEngine::stepComplete(const AnimStep& s, uint32_t nowMs,
 
 void AnimationEngine::advance(uint32_t nowMs, StepEnd why) {
     uint8_t from = _step;
+    if (why == StepEnd::TIMEOUT && _loopTimeouts < 255) _loopTimeouts++;
     // Past the last step, wrap to loopStep: steps before it run only once
     // per show start.
     _step++;
-    if (_step >= _prog->stepCount)
+    if (_step >= _prog->stepCount) {
         _step = (_prog->loopStep < _prog->stepCount) ? _prog->loopStep : 0;
+        // A loop that needed its timeouts to get round is a show that runs
+        // without animating. stallLoops of them in a row: restart.
+        if (_prog->stallLoops) {
+            _badLoops = _loopTimeouts ? (uint8_t)(_badLoops + 1) : 0;
+            if (_badLoops >= _prog->stallLoops) {
+                _badLoops = 0;
+                Faults::raise(FAULT_SHOW_STALLED);
+            }
+        }
+        _loopTimeouts = 0;
+    }
     logEvent(nowMs, why, from, _step);
     _stepStartMs = nowMs;
     _stepEntered = false;
@@ -409,6 +426,8 @@ void AnimationEngine::halt(uint32_t nowMs) {
     _step = 0;
     _stepEntered = false;
     _pendingCause = StepEnd::START;
+    _loopTimeouts = 0;
+    _badLoops = 0;
 }
 
 void AnimationEngine::update(float dt, uint32_t nowMs,

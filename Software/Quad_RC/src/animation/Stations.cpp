@@ -621,7 +621,9 @@ static const AnimStep kVolcanoSteps[] = {
 static const StationProgram kPrograms[] = {
     {3, "Generator", 100, kGeneratorSteps, (uint8_t)(sizeof(kGeneratorSteps) / sizeof(AnimStep))},
     {4, "Crane",     100, kCraneSteps,     (uint8_t)(sizeof(kCraneSteps)     / sizeof(AnimStep))},
-    {5, "Plant",     100, kPlantSteps,     (uint8_t)(sizeof(kPlantSteps)     / sizeof(AnimStep))},
+    {5, "Plant",     100, kPlantSteps,     (uint8_t)(sizeof(kPlantSteps)     / sizeof(AnimStep)),
+        nullptr, 0, nullptr, 0, 0,
+        2},     // two loops in a row that only got round on timeouts: restart and re-home
     {6, "Robot",     100, kRobotSteps,     (uint8_t)(sizeof(kRobotSteps)     / sizeof(AnimStep))},
     {7, "Cheer Meter",  50, kCheerMeterSteps, (uint8_t)(sizeof(kCheerMeterSteps) / sizeof(AnimStep)),
         kCheerMeterOffline, (uint8_t)(sizeof(kCheerMeterOffline) / sizeof(OfflineBeat))},

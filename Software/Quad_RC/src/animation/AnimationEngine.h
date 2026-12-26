@@ -108,6 +108,8 @@ private:
     static uint32_t _stepDeadlineMs;   // arrival-wait safety timeout
     static bool     _stepEntered;
     static StepEnd  _pendingCause;     // why the step about to be entered began
+    static uint8_t  _loopTimeouts;     // arrival timeouts in this program loop
+    static uint8_t  _badLoops;         // loops in a row with a timeout (stallLoops)
     static AnimEvent _log[ANIM_LOG_LEN];
 
     // GAUGE path planner state, per motor: the eased reference the needle
