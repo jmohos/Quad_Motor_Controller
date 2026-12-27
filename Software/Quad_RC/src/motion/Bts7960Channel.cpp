@@ -1,4 +1,5 @@
 #include "Bts7960Channel.h"
+#include "Homing.h"
 #include "../board/Board.h"
 #include "../system/Faults.h"
 #include "../system/Settings.h"
@@ -257,8 +258,11 @@ void Bts7960Channel::update(float dt) {
     // A position move passes its error so a settling or overshooting axis
     // gets the monitor's position-move grading (FollowMonitor.h).
     float posErr = (_mode == ChannelMode::POSITION) ? fabsf(_target - _posDeg) : -1.0f;
+    // Homing ends each phase in a stop from the homing speed: OVERSPEED is
+    // judged against that speed meanwhile (FollowMonitor.h).
+    float homeDps = Homing::driving(_m) ? ms.homeSpeedDps : 0.0f;
     if (closedLoop) {
-        if (_follow.update(_rampVel, _velDps, dt, ms.maxVelDps, posErr)) {
+        if (_follow.update(_rampVel, _velDps, dt, ms.maxVelDps, posErr, homeDps)) {
             Faults::raise(FAULT_POS_RUNAWAY);
         }
     } else {

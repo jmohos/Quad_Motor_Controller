@@ -1,4 +1,5 @@
 #include "RoboclawChannel.h"
+#include "Homing.h"
 #include "../drivers/EstopOutput.h"
 #include "../system/Faults.h"
 #include "../system/Settings.h"
@@ -186,8 +187,11 @@ void RoboclawChannel::update(float dt) {
     // being worked back. A genuinely stuck axis is still caught, because a
     // large position error produces a large command.
     float posErr = (_mode == ChannelMode::POSITION) ? fabsf(_target - _posDeg) : -1.0f;
+    // Homing ends each phase in a stop from the homing speed: OVERSPEED is
+    // judged against that speed meanwhile (FollowMonitor.h).
+    float homeDps = Homing::driving(_m) ? ms.homeSpeedDps : 0.0f;
     if (ms.encoderType != (uint8_t)EncoderType::NONE) {
-        if (_follow.update(_rampVel, _velDps, dt, ms.maxVelDps, posErr)) {
+        if (_follow.update(_rampVel, _velDps, dt, ms.maxVelDps, posErr, homeDps)) {
             Faults::raise(FAULT_POS_RUNAWAY);
         }
     } else {

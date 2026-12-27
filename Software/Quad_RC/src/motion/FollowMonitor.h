@@ -23,6 +23,15 @@
 //  so NO-FOLLOW waits kNearNoFollowTimeS instead of kNoFollowTimeS. Beyond
 //  that, and for every velocity command, the normal patience applies.
 //  OVERSPEED is checked everywhere.
+//
+//  Homing relaxes OVERSPEED. Each phase ends in a stop from the homing speed
+//  (the switch making, or the offset reached), and the command drops faster
+//  than a heavy carriage can shed its speed: the grow-light carriage was still
+//  doing 28 deg/s 0.3 s after a stop and tripped on every long seek. So while
+//  the caller says it is homing, and for kHomeTailS after, measured speed is
+//  judged against the homing speed rather than the instantaneous command. A
+//  homing runaway is still bounded by NO-FOLLOW/REVERSED, the home timeout
+//  and the home distance limit.
 // =============================================================================
 #include <Arduino.h>
 
@@ -38,9 +47,18 @@ public:
     //   command worth supervising - a fixed threshold cannot tell a creep on
     //   a fast axis from a real command on a slow one.
     // posErrDeg: |target - position| for a position move, negative otherwise.
+    // homeSpeedDps: the homing speed while this motor is homing, else 0 -
+    //   relaxes OVERSPEED for the homing stops (see header).
     // Returns true once a fault is confirmed.
     bool update(float cmdDps, float measDps, float dt, float maxVelDps,
-                float posErrDeg = -1.0f) {
+                float posErrDeg = -1.0f, float homeSpeedDps = 0.0f) {
+        // Homing (and a short tail after it): judge speed against the homing
+        // speed. Kept across reset(), which a settling position move calls
+        // every tick.
+        if (homeSpeedDps > 0.0f) { _homeRefDps = homeSpeedDps; _homeTailS = kHomeTailS; }
+        else if (_homeTailS > 0.0f) _homeTailS -= dt;
+        const float overspeedRefDps = (_homeTailS > 0.0f) ? fabsf(_homeRefDps) : 0.0f;
+
         // Settling on a position target: nothing here is evidence of a fault.
         const bool positionMove = posErrDeg >= 0.0f;
         if (positionMove && posErrDeg <= kSettleBandDeg) { reset(); return false; }
@@ -51,8 +69,10 @@ public:
         const float aCmd = fabsf(cmdDps);
         const float aMeas = fabsf(measDps);
 
-        // Runaway: moving much faster than asked.
-        if (aMeas > 3.0f * aCmd + kOverspeedMarginDps) _overSpeedS += dt;
+        // Runaway: moving much faster than asked (or, homing, than the
+        // homing speed it is still shedding).
+        const float aRef = max(aCmd, overspeedRefDps);
+        if (aMeas > 3.0f * aRef + kOverspeedMarginDps) _overSpeedS += dt;
         else                                           _overSpeedS = 0.0f;
 
         // Below this the command is too small to overcome static friction on
@@ -107,6 +127,9 @@ private:
     static constexpr float kMinCmdFraction     = 0.08f;   // of the motor's maxvel
     static constexpr float kOverspeedMarginDps = 20.0f;
     static constexpr float kOverspeedTimeS     = 0.30f;
+    // How long after homing ends OVERSPEED stays judged against the homing
+    // speed: covers the stop that ends the sequence.
+    static constexpr float kHomeTailS          = 1.00f;
     // Long enough that a stiff axis breaking static friction at a low
     // commanded creep is not mistaken for a fault.
     static constexpr float kNoFollowTimeS      = 3.00f;
@@ -119,6 +142,8 @@ private:
 
     float _noFollowS = 0.0f;
     float _overSpeedS = 0.0f;
+    float _homeRefDps = 0.0f;   // homing speed, for the relaxed OVERSPEED
+    float _homeTailS  = 0.0f;   // > 0: homing, or within kHomeTailS of it
     FollowTrip _trip = FollowTrip::NONE;
     float _tripCmd = 0.0f, _tripMeas = 0.0f;
 };
