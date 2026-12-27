@@ -26,6 +26,7 @@
 #include "system/FaultRestart.h"
 #include "system/Faults.h"
 #include "system/JogBus.h"
+#include "system/ResetReason.h"
 #include "system/LocalControl.h"
 #include "system/Settings.h"
 #include "system/SharedState.h"
@@ -70,8 +71,14 @@ static constexpr uint32_t kBootWatchdogMs = 8000;
 //  Core 0 — console / UI / comms
 // =============================================================================
 void setup() {
+    // Why this boot happened. FIRST: arming the watchdog below overwrites the
+    // marker that tells a watchdog timeout from a deliberate reboot. Each
+    // mark() after it leaves a breadcrumb that survives a watchdog reset.
+    ResetReason::capture();
+
     // Identify the carrier board before anything drives its pins: the probe
     // reads GPIO28, which on the Quad RC V2 is the Roboclaw E-stop line.
+    ResetReason::mark(BootStage::BOARD);
     Board::probe();
 
     // Safe state FIRST: E-stop line at halt level, RS485 receive-only.
@@ -92,18 +99,25 @@ void setup() {
     // re-armed at the normal timeout once setup() is done.
     Watchdog::begin(kBootWatchdogMs);
 
+    ResetReason::mark(BootStage::CORE_INIT);
     FaultRestart::begin();   // why the last boot ended, if a fault restarted it
     SharedState::begin();
     JogBus::begin();
     AnimBus::begin();
+    ResetReason::mark(BootStage::SETTINGS);
     Settings::begin();
     Board::resolve(Settings::d.boardModel);   // fixed for this boot
+    ResetReason::mark(BootStage::CONSOLE);
     Serial.begin(115200);
     Console::begin(kFirmwareName, kFirmwareVersion);
+    ResetReason::mark(BootStage::REMOTE_UPDATE);
     RemoteUpdate::begin(kFirmwareName);
+    ResetReason::mark(BootStage::ANIMCOM);
     AnimComSlave::begin();
+    ResetReason::mark(BootStage::LOCAL_UI);
     Ui::begin();
 
+    ResetReason::mark(BootStage::CORE1_START);   // core 1 marks RUNNING on its first tick
     g_core0Ready = true;   // release core 1
 
     // Re-armed at the normal timeout now bring-up is done; the early arm
@@ -378,6 +392,7 @@ void loop1() {
     }
     tick++;
     Watchdog::controlTick();       // proof of life for core 0's watchdog feed
+    if (tick == 1) ResetReason::mark(BootStage::RUNNING);   // bring-up finished
     const float dt = Board::CONTROL_PERIOD_MS / 1000.0f;
 
     // --- tick body ----------------------------------------------------------

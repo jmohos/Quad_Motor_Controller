@@ -14,6 +14,7 @@
 #include "../motion/Bts7960Channel.h"
 #include "../motion/FollowMonitor.h"
 #include "../system/FaultRestart.h"
+#include "../system/ResetReason.h"
 #include "../motion/MotorChannel.h"
 #include "../motion/RoboclawChannel.h"
 #include "../animation/AnimationEngine.h"
@@ -617,6 +618,16 @@ static void cmdBoard() {
 // Auto-restart (FaultRestart): one pending now, or the one that started this
 // boot - the fault record itself does not survive the reboot, this does.
 static void printRestartLine() {
+    // Why this boot happened (ResetReason). A watchdog reset also says which
+    // bring-up stage was running - the only trace a hang leaves.
+    out().printf("reset     : %s", ResetReason::reasonName(ResetReason::reason()));
+    if (ResetReason::watchdog()) {
+        out().printf(" during %s", ResetReason::stageName(ResetReason::watchdogStage()));
+        uint8_t n = ResetReason::watchdogInARow();
+        if (n > 1) out().printf(" (%u in a row before running)", n);
+    }
+    out().println();
+
     int32_t left = FaultRestart::msUntilRestart();
     if (left >= 0) {
         out().printf("restart   : auto-restart in %.1f s ('fault ack' cancels)\r\n",
