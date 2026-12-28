@@ -101,9 +101,13 @@ static float clampToTravel(uint8_t m, float deg) {
 }
 
 // The value is a percentage of the scale: anything past 100 % pins the
-// needle at full scale rather than driving it off the dial.
+// needle at full scale rather than driving it off the dial. With
+// gaugeFromPct set, that value is the bottom of the scale and everything
+// below it reads as the bottom too.
 static float gaugeValueDeg(const AnimStep& s, uint8_t m, uint8_t intensity) {
-    return s.deg[m] * constrain((float)intensity, 0.0f, 100.0f) * 0.01f;
+    const float from = (s.gaugeFromPct < 100) ? (float)s.gaugeFromPct : 0.0f;
+    const float frac = ((float)intensity - from) / (100.0f - from);
+    return s.deg[m] * constrain(frac, 0.0f, 1.0f);
 }
 
 float AnimationEngine::gaugeTargetDeg(const AnimStep& s, uint8_t m,
@@ -123,6 +127,10 @@ static constexpr float kGaugeDeadbandDeg = 1.0f;
 static constexpr float kGaugeRestBandDeg = 2.0f;
 // A resting needle wakes for a new move, or if it is pushed this far off.
 static constexpr float kGaugeWakeBandDeg = 4.0f;
+// Each wobble moves at least this fraction of its window from the last rest
+// point (30 % of 15 deg = 4.5 deg at a stop, 9 deg mid-scale), so it always
+// shows as movement - well clear of the 2 deg rest band.
+static constexpr float kGaugeMinWobbleFrac = 0.3f;
 
 // Small, fast PRNG for the live wobble - looks random, costs nothing.
 static uint32_t s_gaugeRng = 0x9E3779B9u;
@@ -160,9 +168,10 @@ void AnimationEngine::gaugePlan(GaugeTrack& g, float dest, float vmax, float ama
 // the current speed if the value changes mid-move. The live wobble is the
 // same kind of move: every ~wobbleMs the needle eases to a fresh random
 // offset within +-wobbleDeg of the reading and rests there, so it reads as
-// a live measurement without ever crawling. The offset shrinks near either
-// stop, so at 0 % / 100 % the needle settles and rests like a meter on its
-// pin. The motor gets the planned position plus the planned speed as
+// a live measurement without ever crawling. Near either stop the window is
+// cut at the stop rather than shrunk, so the needle keeps moving even at
+// 0 % / 100 % - at 100 % it wobbles from full scale down by wobbleDeg - and
+// each pick is a visible step from the last. The motor gets the planned position plus the planned speed as
 // feedforward, so it rides the curve rather than chasing it.
 void AnimationEngine::driveGauge(const AnimStep& s, uint8_t m, uint8_t intensity,
                                  uint32_t nowMs, float dt, MotorChannel* ch) {
@@ -195,14 +204,32 @@ void AnimationEngine::driveGauge(const AnimStep& s, uint8_t m, uint8_t intensity
     }
 
     // Live wobble: pick a new offset now and then (interval jittered +-30 %).
+    // The window is +-amp around the reading, cut off at the gauge's stops,
+    // so at a stop it is one-sided (100 %: full scale down to full - amp).
     bool wobbleDue = false;
     if (amp > 0.0f && s.wobbleMs > 0 && (int32_t)(nowMs - g.nextWobbleMs) >= 0) {
-        g.offset = amp * gaugeRand();
+        const float offLo = max(lo - value, -amp);
+        const float offHi = min(hi - value, amp);
+        const float span  = offHi - offLo;
+        if (span > 0.0f) {
+            // A pick too close to where the needle already rests would read as
+            // no movement at all: ask again, a few times, for a visible step.
+            const float minStep = kGaugeMinWobbleFrac * span;
+            float off = offLo;
+            for (uint8_t i = 0; i < 4; i++) {
+                off = offLo + span * 0.5f * (gaugeRand() + 1.0f);
+                if (fabsf(value + off - g.dest) >= minStep) break;
+            }
+            g.offset = off;
+        } else {
+            g.offset = 0.0f;
+        }
         g.nextWobbleMs = nowMs + (uint32_t)((float)s.wobbleMs * (1.0f + 0.3f * gaugeRand()));
         wobbleDue = true;
     }
-    float room = (amp > 0.0f) ? constrain(min(value - lo, hi - value) / amp, 0.0f, 1.0f) : 0.0f;
-    float dest = constrain(value + g.offset * room, lo, hi);
+    // Clipping at the stops here too: the reading may have moved since the
+    // offset was picked.
+    float dest = constrain(value + g.offset, lo, hi);
 
     float pos = ch->positionDeg();
     bool replan = fabsf(dest - g.dest) > kGaugeDeadbandDeg || (wobbleDue && dest != g.dest);

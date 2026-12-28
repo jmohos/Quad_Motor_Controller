@@ -362,10 +362,13 @@ static const AnimStep kRobotSteps[] = {
 // =============================================================================
 //  Station 7 - Crowd Cheer Meter
 //  A large analogue gauge. The needle (M1, BTS7960 + AS5600, position mode)
-//  points to the value the animation controller sends: show intensity 0 %
-//  is the bottom of the scale, 100 % the top (kMeterFullDeg); anything past
-//  100 % pins it at full scale. A +-15 deg live wobble keeps it looking like
-//  a real measurement (from the original Wiper_Servo_Motor meter). With no
+//  points to the value the animation controller sends: show intensity 25 %
+//  (kMeterFromPct) is the bottom of the scale and anything lower reads as
+//  the bottom, 100 % the top (kMeterFullDeg); anything past 100 % reads as
+//  full scale. A +-15 deg live wobble keeps it looking like
+//  a real measurement (from the original Wiper_Servo_Motor meter); at the
+//  ends it stays inside the scale and keeps moving (100 %: 165..180 deg,
+//  25 % and below: 0..15 deg). With no
 //  controller on the bus (link timed out, autorun on) it plays a demo
 //  instead: sweep 0 -> 100 % in ~3 s, rest 1 s, back to 0 in ~3 s, rest 1 s,
 //  repeat (kCheerMeterOffline). As soon as the controller talks again the
@@ -374,6 +377,14 @@ static const AnimStep kRobotSteps[] = {
 //  The needle angle is absolute: zero the AS5600 with the needle on the
 //  0 % mark ('zero m1', then 'cfg save') - no homing switch needed. Set
 //  m1.travelmin/max to 0..kMeterFullDeg as the hard stops.
+//
+//  The motor drives the needle through a crank hidden in the box: the
+//  needle's far left and far right are the crank's two dead centres, 180
+//  deg of motor apart, and past either one the needle turns back. So zero
+//  sits on the far-left dead centre and full scale is 180 deg. In between
+//  the needle is not linear in motor angle - it is slow near the ends and
+//  fast mid-scale (a pure crank puts 25 % / 75 % of the reading at ~15 % /
+//  ~85 % of the dial); ends and mid-scale are exact.
 //
 //  Every change of reading is one planned S-curve move - eased start, eased
 //  landing, then a still hold - and the wobble is small moves of the same
@@ -385,17 +396,19 @@ static const AnimStep kRobotSteps[] = {
 //  (top speed), kMeterMoveMs (shortest move - longer = heavier needle).
 //  (Program name is "Cheer Meter" so it fits the 21-column screen.)
 // =============================================================================
-static constexpr float    kMeterFullDeg   = 120.0f;   // needle angle at 100 % (side panels)
+static constexpr float    kMeterFullDeg   = 180.0f;   // motor angle at 100 %: the crank's
+                                                      // far-right dead centre (2026-12-27)
+static constexpr uint8_t  kMeterFromPct   = 25;       // value at the bottom of the scale
 static constexpr float    kMeterWobbleDeg = 15.0f;    // +- live wobble
 static constexpr uint32_t kMeterWobbleMs  = 2500;     // ~time between wobble moves
-// Full-scale move time = 1.875 x span / top speed: 120 deg at 75 = 3.0 s.
-static constexpr float    kMeterNeedleDps = 75.0f;    // needle top speed, unscaled
+// Full-scale move time = 1.875 x span / top speed: 180 deg at 112.5 = 3.0 s.
+static constexpr float    kMeterNeedleDps = 112.5f;   // needle top speed, unscaled
 static constexpr uint32_t kMeterMoveMs    = 800;      // shortest needle move
 
 static const AnimStep kCheerMeterSteps[] = {
     {   .label      = "reading",
         .act        = {AnimAct::GAUGE, AnimAct::NONE},
-        .deg        = {kMeterFullDeg, 0.0f},   // full scale; x value 0-100 %
+        .deg        = {kMeterFullDeg, 0.0f},   // full scale; value 25-100 % spans it
         .speed      = {kMeterNeedleDps, 0.0f},
         .servoAct   = {ServoAct::NONE, ServoAct::NONE},
         .servoDeg   = {0.0f, 0.0f},
@@ -403,7 +416,8 @@ static const AnimStep kCheerMeterSteps[] = {
         .durationMs = ANIM_FOREVER,
         .wobbleDeg  = {kMeterWobbleDeg, 0.0f},
         .wobbleMs   = kMeterWobbleMs,
-        .smoothMs   = kMeterMoveMs },
+        .smoothMs   = kMeterMoveMs,
+        .gaugeFromPct = kMeterFromPct },
 };
 
 // Offline demo: each beat is the ~3 s sweep plus a 1 s rest at the stop.

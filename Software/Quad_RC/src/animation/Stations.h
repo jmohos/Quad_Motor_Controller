@@ -93,9 +93,10 @@ struct AnimStep {
 
     // GAUGE only: live wobble, so the needle reads like a live measurement.
     // About every wobbleMs (jittered +-30 %) the needle eases to a fresh
-    // random offset within +-wobbleDeg of the reading and rests there. It
-    // shrinks near either stop, so at 0 % / 100 % the needle rests still.
-    // 0 = steady needle.
+    // random offset within +-wobbleDeg of the reading and rests there. Near
+    // a stop the window is cut at the stop, never past it, so the needle
+    // keeps moving even at 0 % / 100 % (100 %: full scale down to
+    // full - wobbleDeg). 0 = steady needle.
     float    wobbleDeg[Board::NUM_MOTORS];
     uint32_t wobbleMs;
 
@@ -109,6 +110,11 @@ struct AnimStep {
     // (ANIMCOM_EVENT_*, AnimComProtocol.h), e.g. to start or stop a sound. 0 = none.
     // A program that stops part-way reports ANIMCOM_EVENT_HALTED by itself.
     uint8_t  reportEvent;
+
+    // GAUGE only: the value that puts the needle at the bottom of the scale.
+    // gaugeFromPct..100 % spans the whole scale (0..deg[]); anything lower
+    // reads as the bottom. 0 = the plain 0..100 % scale.
+    uint8_t  gaugeFromPct;
 };
 
 // Sentinel for a step that never advances on its own (continuous motion).
