@@ -367,7 +367,7 @@ static const AnimStep kRobotSteps[] = {
 //  the bottom, 100 % the top (kMeterFullDeg); anything past 100 % reads as
 //  full scale. A +-15 deg live wobble keeps it looking like
 //  a real measurement (from the original Wiper_Servo_Motor meter); at the
-//  ends it stays inside the scale and keeps moving (100 %: 165..180 deg,
+//  ends it stays inside the scale and keeps moving (100 %: 118..133 deg,
 //  25 % and below: 0..15 deg). With no
 //  controller on the bus (link timed out, autorun on) it plays a demo
 //  instead: sweep 0 -> 100 % in ~3 s, rest 1 s, back to 0 in ~3 s, rest 1 s,
@@ -380,11 +380,12 @@ static const AnimStep kRobotSteps[] = {
 //
 //  The motor drives the needle through a crank hidden in the box: the
 //  needle's far left and far right are the crank's two dead centres, 180
-//  deg of motor apart, and past either one the needle turns back. So zero
-//  sits on the far-left dead centre and full scale is 180 deg. Checked on
-//  the figure (2026-12-27): 25/50/75/100 % all land on their dial marks,
-//  so the linkage reads evenly enough over this range and the scale is
-//  left linear - no crank correction needed.
+//  deg of motor apart, and past either one the needle turns back. Zero
+//  sits on the far-left dead centre. Near the far-right dead centre the
+//  needle hardly moves (from ~133 to 180 deg it stays on 100, so a wobble
+//  up there never showed), so full scale is 133 deg - where the needle,
+//  rising, first reaches the 100 mark (checked 2026-12-27). The scale is
+//  left linear - no crank correction.
 //
 //  Every change of reading is one planned S-curve move - eased start, eased
 //  landing, then a still hold - and the wobble is small moves of the same
@@ -396,13 +397,13 @@ static const AnimStep kRobotSteps[] = {
 //  (top speed), kMeterMoveMs (shortest move - longer = heavier needle).
 //  (Program name is "Cheer Meter" so it fits the 21-column screen.)
 // =============================================================================
-static constexpr float    kMeterFullDeg   = 180.0f;   // motor angle at 100 %: the crank's
-                                                      // far-right dead centre (2026-12-27)
+static constexpr float    kMeterFullDeg   = 133.0f;   // motor angle at 100 %: where the
+                                                      // needle first reaches 100 (2026-12-27)
 static constexpr uint8_t  kMeterFromPct   = 25;       // value at the bottom of the scale
 static constexpr float    kMeterWobbleDeg = 15.0f;    // +- live wobble
 static constexpr uint32_t kMeterWobbleMs  = 2500;     // ~time between wobble moves
-// Full-scale move time = 1.875 x span / top speed: 180 deg at 112.5 = 3.0 s.
-static constexpr float    kMeterNeedleDps = 112.5f;   // needle top speed, unscaled
+// Full-scale move time = 1.875 x span / top speed: 133 deg at 83.1 = 3.0 s.
+static constexpr float    kMeterNeedleDps = 83.1f;    // needle top speed, unscaled
 static constexpr uint32_t kMeterMoveMs    = 800;      // shortest needle move
 
 static const AnimStep kCheerMeterSteps[] = {
