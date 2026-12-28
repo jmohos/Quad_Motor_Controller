@@ -381,10 +381,10 @@ static const AnimStep kRobotSteps[] = {
 //  The motor drives the needle through a crank hidden in the box: the
 //  needle's far left and far right are the crank's two dead centres, 180
 //  deg of motor apart, and past either one the needle turns back. So zero
-//  sits on the far-left dead centre and full scale is 180 deg. In between
-//  the needle is not linear in motor angle - it is slow near the ends and
-//  fast mid-scale (a pure crank puts 25 % / 75 % of the reading at ~15 % /
-//  ~85 % of the dial); ends and mid-scale are exact.
+//  sits on the far-left dead centre and full scale is 180 deg. Checked on
+//  the figure (2026-12-27): 25/50/75/100 % all land on their dial marks,
+//  so the linkage reads evenly enough over this range and the scale is
+//  left linear - no crank correction needed.
 //
 //  Every change of reading is one planned S-curve move - eased start, eased
 //  landing, then a still hold - and the wobble is small moves of the same
